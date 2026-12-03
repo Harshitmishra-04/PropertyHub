@@ -38,7 +38,7 @@ const Home = () => {
     <div className="min-h-screen bg-background">
       <Navbar />
       
-      <section className="relative min-h-[95vh] flex items-center overflow-hidden bg-background pt-20">
+      <section className="relative flex items-center overflow-hidden bg-[radial-gradient(ellipse_at_top,hsl(var(--accent)/0.75),transparent_58%),linear-gradient(180deg,hsl(var(--background)),hsl(var(--muted)/0.38))] pt-10">
         {/* Animated Background Blobs */}
         <div className="absolute inset-0 z-0 overflow-hidden">
           <motion.div 
@@ -71,9 +71,9 @@ const Home = () => {
         </div>
 
         {/* Grid Pattern Overlay */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] z-0"></div>
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--foreground)/0.035)_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--foreground)/0.035)_1px,transparent_1px)] bg-[size:32px_32px] z-0"></div>
 
-        <div className="container relative mx-auto px-4 z-10 w-full flex flex-col items-center pt-10 pb-20">
+        <div className="container relative mx-auto px-4 z-10 w-full flex flex-col items-center pt-8 pb-16 md:pt-12 md:pb-20">
           
           {/* Floating Decorator Cards */}
           <motion.div
@@ -172,7 +172,7 @@ const Home = () => {
               initial={{ opacity: 0, y: 60 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 1.2, delay: 0.6, type: "spring", stiffness: 50 }}
-              className="mt-20 w-full max-w-6xl relative rounded-[3rem] overflow-hidden shadow-[0_40px_80px_-20px_rgba(0,0,0,0.25)] border-[8px] border-white/80 bg-white group cursor-pointer"
+              className="mt-12 w-full max-w-6xl relative rounded-[2rem] overflow-hidden shadow-[0_32px_80px_-34px_hsl(var(--foreground)/0.42)] border-[6px] border-card/90 bg-card group cursor-pointer md:mt-16"
             >
               <div className="aspect-[21/9] w-full relative overflow-hidden">
                 <motion.img
@@ -203,7 +203,7 @@ const Home = () => {
         </div>
       </section>
 
-      <section className="bg-background py-10 relative z-20 -mt-16 md:-mt-28">
+      <section className="relative z-20 bg-background py-12 md:py-16">
         <div className="container mx-auto px-4">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3 max-w-5xl mx-auto">
             {[
@@ -217,7 +217,7 @@ const Home = () => {
                  whileInView={{ opacity: 1, y: 0 }}
                  viewport={{ once: true, margin: "-50px" }}
                  transition={{ delay: i * 0.15, duration: 0.6, type: "spring", stiffness: 80 }}
-                 className="flex flex-col items-center text-center p-8 rounded-[2rem] bg-white/80 backdrop-blur-xl border border-border/40 shadow-[0_20px_40px_-15px_rgba(0,0,0,0.05)] hover:-translate-y-2 hover:shadow-[0_30px_50px_-15px_rgba(0,0,0,0.1)] transition-all duration-300"
+                 className="flex flex-col items-center text-center p-8 rounded-[1.75rem] bg-card/90 backdrop-blur-xl border border-border/70 shadow-[0_18px_42px_-24px_hsl(var(--foreground)/0.3)] hover:-translate-y-2 hover:shadow-[0_28px_50px_-24px_hsl(var(--primary)/0.38)] transition-all duration-300"
                >
                  <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center mb-6">
                    <stat.icon className="h-8 w-8 text-primary" />
