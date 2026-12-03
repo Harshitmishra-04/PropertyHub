@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import App from "./App.tsx";
+import "./App.css";
 import "./index.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { FavoritesProvider } from "./contexts/FavoritesContext";
