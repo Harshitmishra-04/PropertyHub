@@ -14,7 +14,7 @@ import { motion } from "framer-motion";
 const Home = () => {
   const navigate = useNavigate();
   const [searchFilters, setSearchFilters] = useState<SearchFilters | null>(null);
-  const { properties, loading } = useProperties();
+  const { properties, loading, error } = useProperties();
 
   const handleSearch = (filters: SearchFilters) => {
     setSearchFilters(filters);
@@ -39,6 +39,7 @@ const Home = () => {
       <Navbar />
       
       <section className="relative flex items-center overflow-hidden bg-[radial-gradient(ellipse_at_top,hsl(var(--accent)/0.75),transparent_58%),linear-gradient(180deg,hsl(var(--background)),hsl(var(--muted)/0.38))] pt-10">
+        {error && <p role="alert" className="container mx-auto px-4 py-3 text-center text-sm text-destructive">{error}</p>}
         {/* Animated Background Blobs */}
         <div className="absolute inset-0 z-0 overflow-hidden">
           <motion.div 
@@ -270,7 +271,7 @@ const Home = () => {
 
       <section className="relative py-24 overflow-hidden">
         <div className="absolute inset-0 bg-primary z-0" />
-        <div className="absolute inset-0 bg-[url('/noise.png')] opacity-10 mix-blend-overlay z-0" />
+        <div className="absolute inset-0 bg-[url('/noise.svg')] opacity-10 mix-blend-overlay z-0" />
         <div className="container relative mx-auto px-4 text-center z-10 text-primary-foreground">
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}

@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useState } from "react";
+import type { PropertyFilters } from "@/hooks/usePropertyFilters";
 
 interface FilterSidebarProps {
-  onFilterChange?: (filters: any) => void;
+  onFilterChange?: (filters: PropertyFilters) => void;
 }
 
 const FilterSidebar = ({ onFilterChange }: FilterSidebarProps) => {
@@ -139,7 +140,9 @@ const FilterSidebar = ({ onFilterChange }: FilterSidebarProps) => {
           <CardTitle className="text-lg">Construction Status</CardTitle>
         </CardHeader>
         <CardContent>
-          <RadioGroup value={constructionStatus} onValueChange={(value) => setConstructionStatus(value as any)}>
+          <RadioGroup value={constructionStatus} onValueChange={(value) => {
+            if (value === "all" || value === "ready" || value === "under-construction") setConstructionStatus(value);
+          }}>
             <div className="flex items-center space-x-2">
               <RadioGroupItem value="all" id="status-all" />
               <Label htmlFor="status-all" className="cursor-pointer">All</Label>

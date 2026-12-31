@@ -1,6 +1,7 @@
 import { mockProperties } from "@/data/mockProperties";
 import { mockReviews, type Review } from "@/data/mockReviews";
 import type { Property } from "@/contexts/PropertiesContext";
+import { readGuestCollection, writeGuestCollection } from "@/lib/guestCollections.mjs";
 
 const KEY_PREFIX = "ph:";
 const KEY = {
@@ -53,7 +54,9 @@ export interface Lead {
 const listeners = new Set<() => void>();
 export function subscribeLocalDb(cb: () => void) {
   listeners.add(cb);
-  return () => listeners.delete(cb);
+  return () => {
+    listeners.delete(cb);
+  };
 }
 function emitChange() {
   for (const cb of listeners) cb();
@@ -230,6 +233,12 @@ export function getFavorites(userId: string): string[] {
 export function setFavorites(userId: string, ids: string[]) {
   write(KEY.favorites(userId), ids);
 }
+export function getGuestFavorites(): string[] {
+  return readGuestCollection(localStorage, "favorites");
+}
+export function setGuestFavorites(ids: string[]) {
+  writeGuestCollection(localStorage, "favorites", ids);
+}
 
 export function getComparisons(userId: string): string[] {
   return read<string[]>(KEY.comparisons(userId), []);
@@ -237,12 +246,24 @@ export function getComparisons(userId: string): string[] {
 export function setComparisons(userId: string, ids: string[]) {
   write(KEY.comparisons(userId), ids);
 }
+export function getGuestComparisons(): string[] {
+  return readGuestCollection(localStorage, "comparisons");
+}
+export function setGuestComparisons(ids: string[]) {
+  writeGuestCollection(localStorage, "comparisons", ids);
+}
 
 export function getRecentlyViewed(userId: string): string[] {
   return read<string[]>(KEY.recentlyViewed(userId), []);
 }
 export function setRecentlyViewed(userId: string, ids: string[]) {
   write(KEY.recentlyViewed(userId), ids);
+}
+export function getGuestRecentlyViewed(): string[] {
+  return readGuestCollection(localStorage, "recentlyViewed");
+}
+export function setGuestRecentlyViewed(ids: string[]) {
+  writeGuestCollection(localStorage, "recentlyViewed", ids);
 }
 
 // -------------------------

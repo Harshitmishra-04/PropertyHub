@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import ClientOnlyMap from "./ClientOnlyMap";
 import MapErrorBoundary from "./maps/MapErrorBoundary";
 import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet";
+import type { LeafletMouseEvent } from "leaflet";
 
 interface LocationPickerProps {
   onLocationSelect: (lat: number, lng: number, address: string) => void;
@@ -18,7 +19,7 @@ interface MapClickHandlerProps {
 
 const MapClickHandler = memo(({ onLocationClick }: MapClickHandlerProps) => {
   useMapEvents({
-    click: (e: any) => {
+    click: (e: LeafletMouseEvent) => {
       onLocationClick(e.latlng.lat, e.latlng.lng);
     },
   });

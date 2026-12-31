@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,15 +12,23 @@ interface PropertyReviewsProps {
 }
 
 const PropertyReviews = ({ propertyId }: PropertyReviewsProps) => {
-  const { getPropertyReviews, addReview, getAverageRating, markHelpful } = useReviews();
+  const { getPropertyReviews, addReview, getAverageRating, markHelpful, loadPropertyReviews, loadingByProperty, errorByProperty } = useReviews();
   const { user } = useAuth();
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [pendingVote, setPendingVote] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadPropertyReviews(propertyId, controller.signal);
+    return () => controller.abort();
+  }, [propertyId, loadPropertyReviews]);
 
   const propertyReviews = getPropertyReviews(propertyId);
   const averageRating = getAverageRating(propertyId);
 
-  const handleSubmitReview = () => {
+  const handleSubmitReview = async () => {
     if (!user) {
       toast.error("Please login to submit a review");
       return;
@@ -31,17 +39,28 @@ const PropertyReviews = ({ propertyId }: PropertyReviewsProps) => {
       return;
     }
 
-    addReview({
-      propertyId,
-      userId: user.id,
-      userName: user.name,
-      rating,
-      comment,
-    });
+    setSubmitting(true);
+    try {
+      await addReview({ propertyId, userId: user.id, userName: user.name, rating, comment });
+      toast.success("Review submitted successfully!");
+      setComment("");
+      setRating(5);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not submit review.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-    toast.success("Review submitted successfully!");
-    setComment("");
-    setRating(5);
+  const handleHelpful = async (reviewId: string) => {
+    setPendingVote(reviewId);
+    try {
+      await markHelpful(reviewId);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save helpful vote.");
+    } finally {
+      setPendingVote(null);
+    }
   };
 
   return (
@@ -74,11 +93,13 @@ const PropertyReviews = ({ propertyId }: PropertyReviewsProps) => {
         </div>
       </CardHeader>
       <CardContent>
-        {propertyReviews.length === 0 ? (
+        {loadingByProperty[propertyId] ? <p className="pb-6 text-sm text-muted-foreground">Loading reviews…</p> : null}
+        {errorByProperty[propertyId] ? <p role="alert" className="pb-6 text-sm text-destructive">{errorByProperty[propertyId]}</p> : null}
+        {!loadingByProperty[propertyId] && !errorByProperty[propertyId] && propertyReviews.length === 0 ? (
           <p className="pb-6 text-sm text-muted-foreground">
             No reviews yet. Be the first to review this property.
           </p>
-        ) : (
+        ) : !loadingByProperty[propertyId] && !errorByProperty[propertyId] ? (
           <div className="space-y-6 pb-6">
             {propertyReviews.map((review) => (
               <div key={review.id} className="border-b pb-6 last:border-0">
@@ -104,8 +125,9 @@ const PropertyReviews = ({ propertyId }: PropertyReviewsProps) => {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => markHelpful(review.id)}
+                  onClick={() => handleHelpful(review.id)}
                   className="gap-2"
+                  disabled={!user || Boolean(review.hasVotedHelpful) || pendingVote === review.id}
                 >
                   <ThumbsUp className="h-4 w-4" />
                   Helpful ({review.helpful})
@@ -113,7 +135,7 @@ const PropertyReviews = ({ propertyId }: PropertyReviewsProps) => {
               </div>
             ))}
           </div>
-        )}
+        ) : null}
 
         <div className="mt-4 border-t pt-4 space-y-4">
           <p className="text-sm font-medium">
@@ -151,8 +173,8 @@ const PropertyReviews = ({ propertyId }: PropertyReviewsProps) => {
               disabled={!user}
             />
           </div>
-          <Button onClick={handleSubmitReview} className="w-full md:w-auto" disabled={!user}>
-            Submit Review
+          <Button onClick={handleSubmitReview} className="w-full md:w-auto" disabled={!user || submitting}>
+            {submitting ? "Submitting…" : "Submit Review"}
           </Button>
         </div>
       </CardContent>

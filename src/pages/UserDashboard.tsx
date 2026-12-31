@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFavorites } from "@/contexts/FavoritesContext";
 import { useRecentlyViewed } from "@/contexts/RecentlyViewedContext";
-import { useProperties } from "@/contexts/PropertiesContext";
+import { mapApiPropertyToProperty, type Property } from "@/contexts/PropertiesContext";
+import { apiGet } from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import BackButton from "@/components/BackButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,12 +14,38 @@ import { Link } from "react-router-dom";
 
 const UserDashboard = () => {
   const { user } = useAuth();
-  const { favorites } = useFavorites();
-  const { recentlyViewed } = useRecentlyViewed();
-  const { properties } = useProperties();
+  const { favorites, loading: favoritesLoading, error: favoritesError } = useFavorites();
+  const { recentlyViewed, loading: recentLoading, error: recentError } = useRecentlyViewed();
+  const [favoriteProperties, setFavoriteProperties] = useState<Property[]>([]);
+  const [recentProperties, setRecentProperties] = useState<Property[]>([]);
+  const [myListingCount, setMyListingCount] = useState(0);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
 
-  const favoriteProperties = properties.filter((p) => favorites.includes(p.id));
-  const recentProperties = properties.filter((p) => recentlyViewed.includes(p.id));
+  useEffect(() => {
+    const controller = new AbortController();
+    const fetchCollection = async (ids: string[]) => {
+      const requested = ids.slice(0, 3);
+      if (!requested.length) return [];
+      const result = await apiGet<{ data: unknown[] }>(`/properties?ids=${encodeURIComponent(requested.join(","))}&limit=3&summary=true`, { signal: controller.signal });
+      const byId = new Map(result.data.map((value) => { const property = mapApiPropertyToProperty(value); return [property.id, property] as const; }));
+      return requested.map((id) => byId.get(id)).filter((property): property is Property => Boolean(property));
+    };
+    setDashboardLoading(true);
+    void Promise.all([
+      fetchCollection(favorites),
+      fetchCollection(recentlyViewed),
+      user ? apiGet<{ summary: { totalListings: number } }>(user.role === "admin" ? "/admin/dashboard?limit=1" : "/seller/dashboard?limit=1", { signal: controller.signal }).then((result) => result.summary.totalListings) : Promise.resolve(0),
+    ]).then(([saved, recent, listingCount]) => {
+      setFavoriteProperties(saved);
+      setRecentProperties(recent);
+      setMyListingCount(listingCount);
+      setDashboardError(null);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setDashboardError(error instanceof Error ? error.message : "Could not load dashboard properties.");
+    }).finally(() => { if (!controller.signal.aborted) setDashboardLoading(false); });
+    return () => controller.abort();
+  }, [favorites, recentlyViewed, user]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -28,6 +56,8 @@ const UserDashboard = () => {
           <h1 className="text-3xl font-bold mb-2">My Dashboard</h1>
           <p className="text-muted-foreground">Welcome back, {user?.name}</p>
         </div>
+        {(favoritesError || recentError || dashboardError) && <p role="alert" className="mb-4 text-sm text-destructive">{favoritesError || recentError || dashboardError}</p>}
+        {(favoritesLoading || recentLoading || dashboardLoading) && <p className="mb-4 text-sm text-muted-foreground">Loading dashboard data…</p>}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <Card>
@@ -65,14 +95,14 @@ const UserDashboard = () => {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">
-                {properties.filter(p => p.sellerInfo.id === user?.id || p.sellerInfo.email === user?.email).length}
+                {myListingCount}
               </div>
               <p className="text-xs text-muted-foreground">Properties you've posted</p>
               <div className="mt-2 flex gap-2">
                 <Link to="/sell">
                   <Button variant="link" className="px-0">Post Property</Button>
                 </Link>
-                {properties.filter(p => p.sellerInfo.id === user?.id || p.sellerInfo.email === user?.email).length > 0 && (
+                {myListingCount > 0 && (
                   <Link to="/seller-dashboard">
                     <Button variant="link" className="px-0">Manage</Button>
                   </Link>

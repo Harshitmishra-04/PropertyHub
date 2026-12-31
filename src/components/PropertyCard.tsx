@@ -6,12 +6,14 @@ import { useFavorites } from "@/contexts/FavoritesContext";
 import { useComparison } from "@/contexts/ComparisonContext";
 import { Property } from "@/contexts/PropertiesContext";
 import { toast } from "sonner";
+import { useState } from "react";
 
 interface PropertyCardProps {
   property: Property;
 }
 
 const PropertyCard = ({ property }: PropertyCardProps) => {
+  const [mutating, setMutating] = useState(false);
   const { isFavorite, toggleFavorite } = useFavorites();
   const { isInComparison, addToComparison, removeFromComparison } = useComparison();
   
@@ -22,10 +24,18 @@ const PropertyCard = ({ property }: PropertyCardProps) => {
   const propertyIsFavorite = isFavorite(property.id);
   const propertyInComparison = isInComparison(property.id);
 
-  const handleToggleFavorite = (e: React.MouseEvent) => {
+  const handleToggleFavorite = async (e: React.MouseEvent) => {
     e.preventDefault();
-    toggleFavorite(property.id);
-    toast.success(propertyIsFavorite ? 'Removed from favorites' : 'Added to favorites');
+    if (mutating) return;
+    setMutating(true);
+    try {
+      await toggleFavorite(property.id);
+      toast.success(propertyIsFavorite ? 'Removed from favorites' : 'Added to favorites');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update favorite.");
+    } finally {
+      setMutating(false);
+    }
   };
 
   const handleToggleComparison = (e: React.MouseEvent) => {
@@ -71,6 +81,7 @@ const PropertyCard = ({ property }: PropertyCardProps) => {
           </div>
           <button
             onClick={handleToggleFavorite}
+            disabled={mutating}
             className="absolute right-3 top-3 rounded-full bg-background/80 p-2 backdrop-blur transition-colors hover:bg-background"
           >
             <Heart
@@ -81,6 +92,7 @@ const PropertyCard = ({ property }: PropertyCardProps) => {
           </button>
           <button
             onClick={handleToggleComparison}
+            disabled={mutating}
             className="absolute right-14 top-3 rounded-full bg-background/80 p-2 backdrop-blur transition-colors hover:bg-background"
           >
             <GitCompare

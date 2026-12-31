@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 
 interface FormErrors {
   title?: string;
+  propertyType?: string;
   location?: string;
   price?: string;
   city?: string;
@@ -171,7 +172,7 @@ const SellProperty = () => {
         break;
       case 'sellerPhone':
         if (!value.trim()) return 'Phone number is required';
-        if (!/^[\d\s\+\-\(\)]+$/.test(value)) return 'Please enter a valid phone number';
+        if (!/^[\d\s+()-]+$/.test(value)) return 'Please enter a valid phone number';
         break;
     }
     return '';
@@ -280,9 +281,9 @@ const SellProperty = () => {
 
       toast.success("Property submitted successfully! It's pending approval.");
       navigate("/dashboard");
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error submitting property:', error);
-      toast.error(error?.message || "Failed to submit property. Please try again.");
+      toast.error(error instanceof Error ? error.message : "Failed to submit property. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -333,7 +334,11 @@ const SellProperty = () => {
                     <Label htmlFor="propertyType">Property Type <span className="text-destructive">*</span></Label>
                     <Select 
                       value={formData.propertyType}
-                      onValueChange={(value) => setFormData(prev => ({ ...prev, propertyType: value as any }))}
+                      onValueChange={(value) => {
+                        if (value === "Apartment" || value === "Villa" || value === "Plot" || value === "Commercial" || value === "House") {
+                          setFormData(prev => ({ ...prev, propertyType: value }));
+                        }
+                      }}
                       required
                       disabled={isSubmitting}
                     >

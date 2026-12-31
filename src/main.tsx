@@ -17,8 +17,8 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import "./lib/leafletInit";
 import { ensureSeeded } from "./lib/localDb";
 
-// Seed localStorage with demo data on first load
-ensureSeeded();
+// Demo fixtures are opt-in and must not appear in ordinary production visits.
+if (import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === "true") ensureSeeded();
 
 const queryClient = new QueryClient();
 

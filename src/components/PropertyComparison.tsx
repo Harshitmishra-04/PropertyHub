@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ interface ComparisonProperty {
   bedrooms: number;
   bathrooms: number;
   area: number;
-  type: "sale" | "rent";
+  type: "sale" | "rent" | "leasing";
   propertyType: string;
   amenities: string[];
   image: string;
@@ -23,16 +23,18 @@ interface ComparisonProperty {
 
 interface PropertyComparisonProps {
   initialProperties?: string[];
+  properties?: ComparisonProperty[];
   onClose?: () => void;
 }
 
-const PropertyComparison = ({ initialProperties = [], onClose }: PropertyComparisonProps) => {
+const PropertyComparison = ({ initialProperties = [], properties: requestedProperties, onClose }: PropertyComparisonProps) => {
   const [selectedIds, setSelectedIds] = useState<string[]>(initialProperties);
+  useEffect(() => setSelectedIds(initialProperties), [initialProperties]);
   const { properties } = useProperties();
   const { removeFromComparison } = useComparison();
   
   const selectedProperties = selectedIds
-    .map(id => properties.find(p => p.id === id))
+    .map(id => requestedProperties?.find((p) => p.id === id) ?? properties.find(p => p.id === id))
     .filter(Boolean) as ComparisonProperty[];
 
   const removeProperty = async (id: string) => {

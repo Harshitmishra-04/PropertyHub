@@ -1,11 +1,13 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from "react";
 import { useAuth } from './AuthContext';
 import { toast } from "sonner";
-import { getComparisons, setComparisons, subscribeLocalDb } from "@/lib/localDb";
+import { getGuestComparisons, setGuestComparisons } from "@/lib/localDb";
 import { apiGet, apiPost, apiDelete } from "@/lib/api";
 
 interface ComparisonContextType {
   comparisonList: string[];
+  loading: boolean;
+  error: string | null;
   addToComparison: (propertyId: string) => Promise<void>;
   removeFromComparison: (propertyId: string) => Promise<void>;
   isInComparison: (propertyId: string) => boolean;
@@ -18,43 +20,39 @@ const MAX_COMPARISON = 4;
 
 export const ComparisonProvider = ({ children }: { children: ReactNode }) => {
   const [comparisonList, setComparisonList] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
+  const previousUserId = useRef<string | null>(null);
   const { user } = useAuth();
 
-  const fetchComparison = useCallback(async () => {
+  const fetchComparison = useCallback(async (signal?: AbortSignal) => {
+    const nextUserId = user?.id ?? null;
+    if (previousUserId.current !== nextUserId) {
+      previousUserId.current = nextUserId;
+      setComparisonList([]);
+    }
+    setLoading(true);
+    setError(null);
     if (!user) {
-      // For guest users, use localStorage as fallback
-      const stored = localStorage.getItem('comparisonList');
-      if (stored) {
-        try {
-          setComparisonList(JSON.parse(stored));
-        } catch (error) {
-          console.error('Error parsing comparison list:', error);
-          setComparisonList([]);
-        }
-      }
+      setComparisonList(getGuestComparisons().slice(0, MAX_COMPARISON));
+      setLoading(false);
       return;
     }
-
     try {
-      try {
-        const apiItems = await apiGet<{ propertyId: string }[]>("/comparisons");
-        setComparisonList(apiItems.map(i => i.propertyId).slice(0, MAX_COMPARISON));
-        return;
-      } catch (apiError) {
-        console.warn("Falling back to local comparisons:", apiError);
-      }
-
-      setComparisonList(getComparisons(user.id).slice(0, MAX_COMPARISON));
-    } catch (error) {
-      console.error('Error fetching comparison list:', error);
-      setComparisonList([]);
+      const apiItems = await apiGet<{ propertyId: string }[]>("/comparisons", { signal });
+      setComparisonList(apiItems.map((item) => item.propertyId).slice(0, MAX_COMPARISON));
+    } catch (reason) {
+      if (!(reason instanceof Error && reason.message === "Request cancelled")) setError(reason instanceof Error ? reason.message : "Could not load comparison list.");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
   }, [user]);
 
   useEffect(() => {
-    fetchComparison();
-    const unsub = subscribeLocalDb(fetchComparison);
-    return unsub;
+    const controller = new AbortController();
+    void fetchComparison(controller.signal);
+    return () => controller.abort();
   }, [user, fetchComparison]);
 
   const addToComparison = async (propertyId: string) => {
@@ -67,15 +65,19 @@ export const ComparisonProvider = ({ children }: { children: ReactNode }) => {
       toast.error(`You can compare up to ${MAX_COMPARISON} properties at once`);
       return;
     }
-
     if (!user) {
       // For guest users, use localStorage
-      const updated = [...comparisonList, propertyId];
-      localStorage.setItem('comparisonList', JSON.stringify(updated));
+      const current = getGuestComparisons();
+      if (current.includes(propertyId)) return;
+      if (current.length >= MAX_COMPARISON) return;
+      const updated = [...current, propertyId];
+      setGuestComparisons(updated);
       setComparisonList(updated);
       toast.success("Added to comparison");
       return;
     }
+    if (pending.current) return;
+    pending.current = true;
 
     try {
       // Input validation
@@ -92,34 +94,29 @@ export const ComparisonProvider = ({ children }: { children: ReactNode }) => {
         toast.success("Added to comparison");
         return;
       } catch (apiError) {
-        console.warn("Falling back to local addToComparison:", apiError);
-      }
-
-      const current = getComparisons(user.id);
-      if (current.includes(propertyId)) {
-        toast.info("Property already in comparison list");
+        setError(apiError instanceof Error ? apiError.message : "Could not save comparison.");
+        toast.error(apiError instanceof Error ? apiError.message : "Could not save comparison.");
         return;
       }
-      const next = [...current, propertyId].slice(0, MAX_COMPARISON);
-      setComparisons(user.id, next);
-      setComparisonList(next);
-      toast.success("Added to comparison");
     } catch (error) {
       console.error('Error adding to comparison:', error);
       toast.error('Failed to add to comparison');
+    } finally {
+      pending.current = false;
     }
   };
 
   const removeFromComparison = async (propertyId: string) => {
     if (!user) {
-      // For guest users, use localStorage
-      const updated = comparisonList.filter((id) => id !== propertyId);
-      localStorage.setItem('comparisonList', JSON.stringify(updated));
+      const updated = getGuestComparisons().filter((id) => id !== propertyId);
+      setGuestComparisons(updated);
       setComparisonList(updated);
       toast.success("Removed from comparison");
       return;
     }
 
+    if (pending.current) return;
+    pending.current = true;
     try {
       try {
         await apiDelete(`/comparisons/${propertyId}`);
@@ -127,17 +124,15 @@ export const ComparisonProvider = ({ children }: { children: ReactNode }) => {
         toast.success("Removed from comparison");
         return;
       } catch (apiError) {
-        console.warn("Falling back to local removeFromComparison:", apiError);
+        setError(apiError instanceof Error ? apiError.message : "Could not remove comparison.");
+        toast.error(apiError instanceof Error ? apiError.message : "Could not remove comparison.");
+        return;
       }
-
-      const current = getComparisons(user.id);
-      const next = current.filter((id) => id !== propertyId);
-      setComparisons(user.id, next);
-      setComparisonList(next);
-      toast.success("Removed from comparison");
     } catch (error) {
       console.error('Error removing from comparison:', error);
       toast.error('Failed to remove from comparison');
+    } finally {
+      pending.current = false;
     }
   };
 
@@ -147,31 +142,24 @@ export const ComparisonProvider = ({ children }: { children: ReactNode }) => {
 
   const clearComparison = async () => {
     if (!user) {
-      // For guest users, use localStorage
-      localStorage.removeItem('comparisonList');
+      setGuestComparisons([]);
       setComparisonList([]);
       toast.success("Comparison list cleared");
       return;
     }
 
+    if (pending.current) return;
+    pending.current = true;
     try {
-      try {
-        // No dedicated clear endpoint; remove all individually
-        const current = await apiGet<{ propertyId: string }[]>("/comparisons");
-        await Promise.all(current.map(item => apiDelete(`/comparisons/${item.propertyId}`)));
-        setComparisonList([]);
-        toast.success("Comparison list cleared");
-        return;
-      } catch (apiError) {
-        console.warn("Falling back to local clearComparison:", apiError);
-      }
-
-      setComparisons(user.id, []);
+      await apiDelete("/comparisons");
       setComparisonList([]);
       toast.success("Comparison list cleared");
     } catch (error) {
       console.error('Error clearing comparison:', error);
+      setError(error instanceof Error ? error.message : "Could not clear comparison list.");
       toast.error('Failed to clear comparison');
+    } finally {
+      pending.current = false;
     }
   };
 
@@ -179,6 +167,8 @@ export const ComparisonProvider = ({ children }: { children: ReactNode }) => {
     <ComparisonContext.Provider
       value={{
         comparisonList,
+        loading,
+        error,
         addToComparison,
         removeFromComparison,
         isInComparison,
