@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import PropertyCard from "@/components/PropertyCard";
 import { useProperties, type Property } from "@/contexts/PropertiesContext";
 import { aiService } from "@/services/aiService";
+import { getAiRecommendationErrorMessage } from "@/lib/aiErrorMessage.mjs";
 import { Sparkles, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
@@ -13,10 +14,12 @@ const AIRecommendations = () => {
   const { properties } = useProperties();
   const [recommendations, setRecommendations] = useState<RecommendedProperty[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const didAutoLoad = useRef(false);
 
   const loadRecommendations = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       if (!Array.isArray(properties) || properties.length === 0) {
         setLoading(false);
@@ -42,8 +45,9 @@ const AIRecommendations = () => {
 
       setRecommendations(recommendedProperties);
     } catch (error) {
-      console.error("Failed to load AI recommendations:", error);
-      toast.error("Failed to load AI recommendations");
+      const message = getAiRecommendationErrorMessage(error);
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -56,7 +60,7 @@ const AIRecommendations = () => {
     void loadRecommendations();
   }, [properties, loadRecommendations]);
 
-  if (recommendations.length === 0 && !loading) {
+  if (recommendations.length === 0 && !loading && !error) {
     return null;
   }
 
@@ -96,6 +100,8 @@ const AIRecommendations = () => {
               </Card>
             ))}
           </div>
+        ) : error ? (
+          <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">AI recommendations are unavailable: {error}</p>
         ) : (
           <div className="grid gap-6 md:grid-cols-3">
             {recommendations.map((property) => (

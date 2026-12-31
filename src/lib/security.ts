@@ -69,19 +69,20 @@ export const validateProperty = (value: unknown): { valid: boolean; errors: stri
     errors.push('Area must be a positive number');
   }
 
-  if (!property.type || !['sale', 'rent', 'leasing'].includes(property.type)) {
+  if (typeof property.type !== 'string' || !['sale', 'rent', 'leasing'].includes(property.type)) {
     errors.push('Invalid property type');
   }
 
-  if (!property.propertyType || !['Apartment', 'Villa', 'Plot', 'Commercial', 'House'].includes(property.propertyType)) {
+  if (typeof property.propertyType !== 'string' || !['Apartment', 'Villa', 'Plot', 'Commercial', 'House'].includes(property.propertyType)) {
     errors.push('Invalid property type');
   }
 
-  if (property.coordinates && (
-    typeof property.coordinates.lat !== 'number' ||
-    typeof property.coordinates.lng !== 'number' ||
-    property.coordinates.lat < -90 || property.coordinates.lat > 90 ||
-    property.coordinates.lng < -180 || property.coordinates.lng > 180
+  const coordinates = asRecord(property.coordinates);
+  if (property.coordinates !== undefined && property.coordinates !== null && (
+    typeof coordinates.lat !== 'number' ||
+    typeof coordinates.lng !== 'number' ||
+    coordinates.lat < -90 || coordinates.lat > 90 ||
+    coordinates.lng < -180 || coordinates.lng > 180
   )) {
     errors.push('Invalid coordinates');
   }
@@ -128,11 +129,13 @@ export const validateLead = (value: unknown): { valid: boolean; errors: string[]
     errors.push('Buyer name must be at least 2 characters');
   }
 
-  if (!lead.buyerEmail || !isValidEmail(lead.buyerEmail)) {
+  const buyerEmail = lead.buyerEmail;
+  if (typeof buyerEmail !== 'string' || !isValidEmail(buyerEmail)) {
     errors.push('Valid buyer email is required');
   }
 
-  if (!lead.buyerPhone || !isValidPhone(lead.buyerPhone)) {
+  const buyerPhone = lead.buyerPhone;
+  if (typeof buyerPhone !== 'string' || !isValidPhone(buyerPhone)) {
     errors.push('Valid buyer phone is required');
   }
 

@@ -18,7 +18,7 @@ const FilterSidebar = ({ onFilterChange }: FilterSidebarProps) => {
   const [selectedBHK, setSelectedBHK] = useState<number[]>([]);
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
   const [constructionStatus, setConstructionStatus] = useState<"ready" | "under-construction" | "all">("all");
-  const [furnished, setFurnished] = useState<string>("all");
+  const [furnished, setFurnished] = useState<NonNullable<PropertyFilters["furnished"]> | "all">("all");
   const [selectedCity, setSelectedCity] = useState<string>("all");
 
   const handlePropertyTypeChange = (type: string, checked: boolean) => {
@@ -164,7 +164,7 @@ const FilterSidebar = ({ onFilterChange }: FilterSidebarProps) => {
           <CardTitle className="text-lg">Furnishing</CardTitle>
         </CardHeader>
         <CardContent>
-          <Select value={furnished || undefined} onValueChange={setFurnished}>
+          <Select value={furnished || undefined} onValueChange={(value) => setFurnished(value as typeof furnished)}>
             <SelectTrigger>
               <SelectValue placeholder="Select furnishing" />
             </SelectTrigger>
