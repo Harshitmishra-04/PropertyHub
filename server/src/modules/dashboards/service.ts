@@ -33,7 +33,7 @@ export class DashboardsService {
     const [statusRows, metrics, leadRows, listings, total] = await Promise.all([
       this.prisma.property.groupBy({ by: ["approvalStatus"], where, _count: { _all: true } }),
       this.prisma.property.aggregate({ where, _sum: { views: true, enquiries: true } }),
-      this.prisma.lead.groupBy({ by: ["status"], where: { sellerId: user.id }, _count: { _all: true } }),
+      this.prisma.lead.groupBy({ by: ["status"], where: { property: { sellerId: user.id } }, _count: { _all: true } }),
       this.prisma.property.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip, take: query.limit, select: dashboardPropertySelect }),
       this.prisma.property.count({ where }),
     ]);

@@ -8,13 +8,14 @@ const { env } = require('../dist/config/env.js');
 
 const ids = {
   owner: '11111111-1111-4111-8111-111111111111', other: '22222222-2222-4222-8222-222222222222', admin: '33333333-3333-4333-8333-333333333333',
+  user: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', userProperty: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   property: '44444444-4444-4444-8444-444444444444', pending: '55555555-5555-4555-8555-555555555555', review: '66666666-6666-4666-8666-666666666666', lead: '77777777-7777-4777-8777-777777777777',
   second: '88888888-8888-4888-8888-888888888888', third: '99999999-9999-4999-8999-999999999999',
 };
 const user = (id, role, name) => ({ id, role, name, email: `${role}@example.test`, passwordHash: '$2b$10$abcdefghijklmnopqrstuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu' });
 
 function fixture() {
-  const users = [user(ids.owner, 'seller', 'Owner'), user(ids.other, 'seller', 'Other'), user(ids.admin, 'admin', 'Admin')];
+  const users = [user(ids.owner, 'seller', 'Owner'), user(ids.other, 'seller', 'Other'), user(ids.admin, 'admin', 'Admin'), user(ids.user, 'user', 'New user')];
   const properties = [
     { id: ids.property, title: 'Approved home', approvalStatus: 'approved', sellerId: ids.owner, seller: { name: 'Owner' }, views: 0, enquiries: 0, type: 'sale', propertyType: 'Apartment', city: 'Mumbai', locality: 'Bandra', location: 'West Mumbai', price: 20000000, bedrooms: 2, bathrooms: 2, area: 1000, furnished: 'furnished', constructionStatus: 'ready', amenities: ['Parking', 'Gym'], bhk: null, createdAt: new Date('2026-01-01'), coordinates: {}, sellerInfo: {} },
     { id: ids.pending, title: 'Pending home', approvalStatus: 'pending', sellerId: ids.owner, seller: { name: 'Owner' }, views: 0, enquiries: 0, type: 'sale', propertyType: 'House', city: 'Delhi', locality: 'South', location: 'Delhi', price: 10000000, bedrooms: 3, bathrooms: 2, area: 1200, furnished: null, constructionStatus: 'ready', amenities: [], bhk: null, createdAt: new Date('2026-01-02'), coordinates: {}, sellerInfo: {} },
@@ -90,24 +91,25 @@ function fixture() {
         const rows = properties.filter((row) => !where.sellerId || row.sellerId === where.sellerId);
         return { _sum: { views: rows.reduce((sum, row) => sum + row.views, 0), enquiries: rows.reduce((sum, row) => sum + row.enquiries, 0) } };
       },
-      create: async ({ data }) => { const row = { ...data, id: 'created-property' }; properties.push(row); return row; },
+      create: async ({ data }) => { const row = { ...data, id: ids.userProperty, seller: { name: users.find((entry) => entry.id === data.sellerId)?.name ?? null }, createdAt: new Date() }; properties.push(row); return row; },
       update: async ({ where, data }) => { const row = properties.find((p) => p.id === where.id); if (data.views?.increment) row.views += data.views.increment; if (data.enquiries?.increment) row.enquiries += data.enquiries.increment; Object.assign(row, Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'views' && key !== 'enquiries'))); return row; },
       delete: async () => ({}),
     },
     lead: {
-      create: async ({ data, include }) => { const row = { ...data, id: ids.lead, status: 'new', property: { title: properties.find((p) => p.id === data.propertyId).title } }; leads.push(row); return include ? row : row; },
-      findMany: async ({ where }) => leads.filter((row) => !where.sellerId || row.sellerId === where.sellerId),
+      create: async ({ data, include }) => { const property = properties.find((p) => p.id === data.propertyId); const row = { ...data, id: ids.lead, status: 'new', property: { title: property.title, sellerId: property.sellerId } }; leads.push(row); return include ? row : row; },
+      findMany: async ({ where }) => leads.filter((row) => !where.property || properties.find((property) => property.id === row.propertyId)?.sellerId === where.property.sellerId),
       count: async ({ where = {} } = {}) => leads.filter((row) => !where.sellerId || row.sellerId === where.sellerId).length,
       groupBy: async ({ by, where }) => {
         const grouped = new Map();
         for (const row of leads) {
           if (where.sellerId && row.sellerId !== where.sellerId) continue;
+          if (where.property && properties.find((property) => property.id === row.propertyId)?.sellerId !== where.property.sellerId) continue;
           const key = row[by[0]];
           grouped.set(key, (grouped.get(key) || 0) + 1);
         }
         return [...grouped].map(([key, count]) => ({ [by[0]]: key, _count: { _all: count } }));
       },
-      findUnique: async ({ where }) => leads.find((row) => row.id === where.id) || null,
+      findUnique: async ({ where }) => { const row = leads.find((lead) => lead.id === where.id); if (!row) return null; const property = properties.find((entry) => entry.id === row.propertyId); return { ...row, property: { title: property.title, sellerId: property.sellerId } }; },
       update: async ({ where, data }) => Object.assign(leads.find((row) => row.id === where.id), data),
       delete: async () => ({}), deleteMany: async () => ({}),
     },
@@ -278,7 +280,42 @@ test('lead intake derives seller and seller listing is scoped', async (t) => {
     const otherSellerLeads = await (await request('/leads', { token: token(ids.other) })).json();
     const ownerLeads = await (await request('/leads', { token: token(ids.owner) })).json();
     assert.equal(otherSellerLeads.length, 0); assert.equal(ownerLeads.length, 1);
+    assert.equal((await request(`/leads/${f.leads[0].id}`, { method: 'PATCH', token: token(ids.owner), body: { status: 'contacted' } })).status, 200);
     assert.equal((await request(`/leads/${f.leads[0].id}`, { method: 'PATCH', token: token(ids.other), body: { status: 'closed' } })).status, 403);
+  });
+});
+
+test('default user owns and manages leads only for their property while admin retains access', async (t) => {
+  const f = fixture();
+  const propertyInput = {
+    title: 'New user listing', price: 5000000, location: 'Mumbai', city: 'Mumbai', locality: 'Andheri',
+    bedrooms: 2, bathrooms: 1, area: 700, image: 'https://example.test/new-home.jpg', type: 'sale',
+    propertyType: 'Apartment', coordinates: { lat: 19.1, lng: 72.8 }, sellerInfo: { phone: '+91 9876543210', type: 'owner' },
+  };
+  await withServer(t, f.app, async (request) => {
+    assert.equal((await request('/leads')).status, 401);
+    const created = await request('/properties', { method: 'POST', token: token(ids.user), body: propertyInput });
+    assert.equal(created.status, 201);
+    const property = await created.json();
+    assert.equal(property.sellerId, ids.user);
+    assert.equal(f.users.find((entry) => entry.id === ids.user).role, 'user');
+    assert.equal((await request(`/admin/properties/${property.id}/moderation`, { method: 'PATCH', token: token(ids.admin), body: { approvalStatus: 'approved' } })).status, 200);
+
+    const enquiry = await request('/leads', { method: 'POST', body: { propertyId: property.id, buyerName: 'New buyer', buyerEmail: 'new-buyer@example.test', buyerPhone: '+1 202 555 0199' } });
+    assert.equal(enquiry.status, 201);
+    const leadId = f.leads.at(-1).id;
+    assert.equal((await (await request('/leads', { token: token(ids.user) })).json()).length, 1);
+    const dashboard = await (await request('/seller/dashboard?limit=10', { token: token(ids.user) })).json();
+    assert.equal(dashboard.summary.totalListings, 1);
+    assert.equal(dashboard.summary.totalLeads, 1);
+    assert.equal(dashboard.summary.leadsByStatus.new, 1);
+    assert.equal((await request('/leads', { token: token(ids.other) })).status, 200);
+    assert.deepEqual(await (await request('/leads', { token: token(ids.other) })).json(), []);
+    assert.equal((await request(`/leads/${leadId}`, { method: 'PATCH', token: token(ids.other), body: { status: 'closed' } })).status, 403);
+    assert.equal((await request(`/leads/${leadId}`, { method: 'PATCH', token: token(ids.user), body: { status: 'contacted' } })).status, 200);
+    assert.equal((await request('/leads', { token: token(ids.admin) })).status, 200);
+    assert.equal((await (await request('/leads', { token: token(ids.admin) })).json()).length, 1);
+    assert.equal((await request(`/leads/${leadId}`, { method: 'PATCH', token: token(ids.admin), body: { status: 'closed' } })).status, 200);
   });
 });
 

@@ -110,6 +110,42 @@ test('PostgreSQL-backed PropertyHub workflows and search constraints', { skip: t
   assert.equal((await (await request('/leads', { token: ownerToken })).json()).length, 1);
   assert.equal((await (await request('/leads', { token: otherToken })).json()).length, 0);
 
+  const newUserIdentity = { name: 'New property owner', email: `${prefix}-new-owner@example.test`, password: 'new-owner-integration-password' };
+  const registration = await request('/auth/signup', { method: 'POST', body: newUserIdentity });
+  assert.equal(registration.status, 200);
+  const registered = await registration.json();
+  assert.equal(registered.user.role, 'user');
+  identities.push({ email: newUserIdentity.email });
+  const newOwnerToken = registered.token;
+  const newOwnerPropertyResponse = await request('/properties', { method: 'POST', token: newOwnerToken, body: {
+    title: `${prefix} new owner listing`, price: 9_000_000, location: 'Bandra West', city: 'Mumbai', locality: 'Bandra',
+    bedrooms: 2, bathrooms: 2, area: 900, image: 'https://example.test/new-owner-property.jpg', type: 'sale', propertyType: 'Apartment',
+    coordinates: { lat: 19.06, lng: 72.83 }, sellerInfo: { phone: '+1 202 555 0144', type: 'owner' },
+  } });
+  assert.equal(newOwnerPropertyResponse.status, 201);
+  const newOwnerProperty = await newOwnerPropertyResponse.json();
+  propertyIds.push(newOwnerProperty.id);
+  assert.equal(newOwnerProperty.sellerId, registered.user.id);
+  const newOwnerDatabaseUser = await prisma.user.findUnique({ where: { id: registered.user.id } });
+  assert.equal(newOwnerDatabaseUser.role, 'user');
+  assert.equal((await request(`/admin/properties/${newOwnerProperty.id}/moderation`, { method: 'PATCH', token: adminToken, body: { approvalStatus: 'approved' } })).status, 200);
+  const newOwnerEnquiry = await request('/leads', { method: 'POST', body: { propertyId: newOwnerProperty.id, buyerName: 'Another buyer', buyerEmail: `${prefix}-new-buyer@example.test`, buyerPhone: '+1 202 555 0145' } });
+  assert.equal(newOwnerEnquiry.status, 201);
+  const newOwnerLead = await prisma.lead.findFirst({ where: { propertyId: newOwnerProperty.id } });
+  assert.equal(newOwnerLead.sellerId, registered.user.id);
+  assert.equal((await (await request('/leads', { token: newOwnerToken })).json()).length, 1);
+  assert.equal((await (await request('/leads', { token: otherToken })).json()).length, 0);
+  assert.equal((await request(`/leads/${newOwnerLead.id}`, { method: 'PATCH', token: otherToken, body: { status: 'closed' } })).status, 403);
+  assert.equal((await request(`/leads/${lead.id}`, { method: 'PATCH', token: ownerToken, body: { status: 'contacted' } })).status, 200);
+  assert.equal((await request(`/leads/${newOwnerLead.id}`, { method: 'PATCH', token: newOwnerToken, body: { status: 'contacted' } })).status, 200);
+  const newOwnerDashboard = await (await request('/seller/dashboard?limit=10', { token: newOwnerToken })).json();
+  assert.equal(newOwnerDashboard.summary.totalListings, 1);
+  assert.equal(newOwnerDashboard.summary.totalLeads, 1);
+  assert.equal(newOwnerDashboard.summary.leadsByStatus.contacted, 1);
+  assert.equal((await (await request('/leads', { token: adminToken })).json()).length, 2);
+  assert.equal((await request(`/leads/${newOwnerLead.id}`, { method: 'PATCH', token: adminToken, body: { status: 'closed' } })).status, 200);
+  assert.equal((await request(`/leads/${newOwnerLead.id}`, { method: 'PATCH', body: { status: 'contacted' } })).status, 401);
+
   const reviewBody = { rating: 5, comment: 'Excellent integration-test property' };
   const reviewResponse = await request(`/properties/${approved.id}/reviews`, { method: 'POST', token: ownerToken, body: reviewBody });
   assert.equal(reviewResponse.status, 201);
