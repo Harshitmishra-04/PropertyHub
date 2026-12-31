@@ -95,7 +95,6 @@ const SellerDashboard = () => {
         </div>
         {(dashboardError || leadsError) && <p role="alert" className="mb-4 text-sm text-destructive">{dashboardError || leadsError}</p>}
         {(dashboardLoading || leadsLoading) && <p className="mb-4 text-sm text-muted-foreground">Loading dashboard data…</p>}
-        {(propertiesLoading || leadsLoading) && <p className="mb-4 text-sm text-muted-foreground">Loading seller data…</p>}
 
         <div className="mb-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           <Card>

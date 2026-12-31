@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { mapApiPropertyToProperty, type Property } from "@/contexts/PropertiesContext";
+import { mapApiPropertyToProperty, type Property, useProperties } from "@/contexts/PropertiesContext";
 import Navbar from "@/components/Navbar";
 import BackButton from "@/components/BackButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
