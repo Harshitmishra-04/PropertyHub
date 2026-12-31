@@ -20,22 +20,22 @@ export class LeadsService {
     });
   }
   async list(user: AuthenticatedUser) {
-    if (user.role !== "seller" && user.role !== "admin") throw new AppError(403, "Forbidden");
-    const where: Prisma.LeadWhereInput = user.role === "seller" ? { sellerId: user.id } : {};
+    if (user.role !== "seller" && user.role !== "user" && user.role !== "admin") throw new AppError(403, "Forbidden");
+    const where: Prisma.LeadWhereInput = user.role === "admin" ? {} : { property: { sellerId: user.id } };
     const rows = await this.prisma.lead.findMany({ where, orderBy: { createdAt: "desc" }, include: { property: { select: { title: true } } } });
     return rows.map(({ property, ...lead }) => ({ ...lead, propertyTitle: property.title }));
   }
   async update(id: string, body: UpdateLead, user: AuthenticatedUser) {
-    const existing = await this.prisma.lead.findUnique({ where: { id } });
+    const existing = await this.prisma.lead.findUnique({ where: { id }, include: { property: { select: { sellerId: true } } } });
     if (!existing) throw new AppError(404, "Lead not found");
-    if (!canAccessLead(existing, user)) throw new AppError(403, "Forbidden");
+    if (!canAccessLead({ propertySellerId: existing.property.sellerId }, user)) throw new AppError(403, "Forbidden");
     const updated = await this.prisma.lead.update({ where: { id }, data: { status: body.status ?? existing.status, notes: body.notes === undefined ? existing.notes : body.notes }, include: { property: { select: { title: true } } } });
     const { property, ...lead } = updated; return { ...lead, propertyTitle: property.title };
   }
   async remove(id: string, user: AuthenticatedUser) {
-    const existing = await this.prisma.lead.findUnique({ where: { id } });
+    const existing = await this.prisma.lead.findUnique({ where: { id }, include: { property: { select: { sellerId: true } } } });
     if (!existing) throw new AppError(404, "Lead not found");
-    if (!canAccessLead(existing, user)) throw new AppError(403, "Forbidden");
+    if (!canAccessLead({ propertySellerId: existing.property.sellerId }, user)) throw new AppError(403, "Forbidden");
     await this.prisma.lead.delete({ where: { id } });
   }
 }

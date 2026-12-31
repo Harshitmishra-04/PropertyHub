@@ -93,12 +93,14 @@ test("lead intake validates buyer fields and rejects forged seller attribution",
   assert.deepEqual(deriveLeadSeller({ sellerId, sellerName: " Actual Seller " }), { sellerId, sellerName: "Actual Seller" });
 });
 
-test("lead access is restricted to owning seller or admin", () => {
-  const lead = { sellerId };
+test("lead access follows property ownership for users and sellers, with admin access to all", () => {
+  const lead = { propertySellerId: sellerId };
   assert.equal(canAccessLead(lead, { id: sellerId, role: "seller" }), true);
+  assert.equal(canAccessLead(lead, { id: sellerId, role: "user" }), true);
   assert.equal(canAccessLead(lead, { id: otherSellerId, role: "seller" }), false);
   assert.equal(canAccessLead(lead, { id: otherSellerId, role: "user" }), false);
   assert.equal(canAccessLead(lead, { id: adminId, role: "admin" }), true);
+  assert.equal(canAccessLead({ propertySellerId: null }, { id: adminId, role: "admin" }), true);
 });
 
 test("lead update accepts only valid status/notes and rejects empty or unexpected payloads", () => {

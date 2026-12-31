@@ -27,8 +27,8 @@ export function canViewProperty(property: VisibleProperty, user: PropertyVisibil
   return property.approvalStatus === "approved" || user?.role === "admin" || (!!user && property.sellerId === user.id);
 }
 
-export function canAccessLead(lead: { sellerId: string | null }, user: PropertyVisibilityUser): boolean {
-  return user.role === "admin" || (user.role === "seller" && lead.sellerId === user.id);
+export function canAccessLead(lead: { propertySellerId: string | null }, user: PropertyVisibilityUser): boolean {
+  return user.role === "admin" || ((user.role === "seller" || user.role === "user") && lead.propertySellerId === user.id);
 }
 
 export const SERVER_LISTING_DEFAULTS = Object.freeze({ approvalStatus: "pending" as const, featured: false, listingPackage: "free" as const, views: 0, enquiries: 0 });

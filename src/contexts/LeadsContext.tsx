@@ -45,7 +45,7 @@ export const LeadsProvider = ({ children }: { children: ReactNode }) => {
       previousUserId.current = nextUserId;
       setLeads([]);
     }
-    if (!user || (user.role !== "admin" && user.role !== "seller")) {
+    if (!user) {
       setLeads([]);
       setLoading(false);
       setError(null);
@@ -82,7 +82,7 @@ export const LeadsProvider = ({ children }: { children: ReactNode }) => {
         buyerPhone: lead.buyerPhone.trim(),
         message: lead.message?.trim() || undefined,
       });
-      if (user?.role === "admin" || (user?.role === "seller" && created.sellerId === user.id)) setLeads((current) => [created, ...current]);
+      if (user?.role === "admin" || created.sellerId === user?.id) setLeads((current) => [created, ...current]);
       setError(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not submit inquiry.");
