@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import properties from "../../src/data/mockProperties";
+import { mockProperties } from "../../src/data/mockProperties";
 import { mockReviews } from "../../src/data/mockReviews";
 
 const prisma = new PrismaClient();
@@ -8,7 +8,7 @@ async function main() {
   console.log("Seeding database...");
 
   // Seed properties
-  for (const p of (properties as any[])) {
+  for (const p of mockProperties) {
     await prisma.property.create({
       data: {
         title: p.title,
@@ -48,7 +48,7 @@ async function main() {
   }
 
   // Seed reviews
-  for (const r of mockReviews as any[]) {
+  for (const r of mockReviews) {
     await prisma.review.create({
       data: {
         propertyId: r.propertyId,

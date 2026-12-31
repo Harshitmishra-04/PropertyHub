@@ -1,4 +1,5 @@
 import { apiPost } from "@/lib/api";
+import type { Property } from "@/contexts/PropertiesContext";
 
 interface Message {
   role: 'system' | 'user' | 'assistant';
@@ -38,7 +39,7 @@ export const aiService = {
       bedrooms?: number;
       propertyType?: string;
     },
-    availableProperties: any[]
+    availableProperties: Property[]
   ): Promise<PropertyRecommendation[]> {
     try {
       const limited = Array.isArray(availableProperties) ? availableProperties.slice(0, 20) : [];
@@ -87,7 +88,7 @@ export const aiService = {
   /**
    * Get property search assistance
    */
-  async getSearchAssistance(userQuery: string, properties: any[]): Promise<string> {
+  async getSearchAssistance(userQuery: string, properties: Property[]): Promise<string> {
     // Keep payload small (input tokens + reserved max_tokens cost credits).
     const limited = Array.isArray(properties) ? properties.slice(0, 15) : [];
     const summary = limited.map((p) => ({

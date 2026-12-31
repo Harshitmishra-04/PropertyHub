@@ -7,6 +7,7 @@ export interface Review {
   comment: string;
   date: string;
   helpful: number;
+  hasVotedHelpful?: boolean;
 }
 
 export const mockReviews: Review[] = [

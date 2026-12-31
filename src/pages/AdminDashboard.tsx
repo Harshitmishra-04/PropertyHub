@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useProperties } from "@/contexts/PropertiesContext";
+import { mapApiPropertyToProperty, type Property } from "@/contexts/PropertiesContext";
 import Navbar from "@/components/Navbar";
 import BackButton from "@/components/BackButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,28 +23,71 @@ import {
 
 const AdminDashboard = () => {
   const { user } = useAuth();
-  const { properties, approveProperty, rejectProperty, deleteProperty } = useProperties();
+  const { approveProperty, rejectProperty, deleteProperty } = useProperties();
+  const [page, setPage] = useState(1);
+  const [pendingPage, setPendingPage] = useState(1);
+  const [dashboard, setDashboard] = useState<{
+    summary: { listingsByStatus: Record<string, number>; totalListings: number };
+    listings: { data: unknown[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+    pending: { data: unknown[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+  } | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [users, setUsers] = useState<Array<{ id: string; email: string; name: string; role: string; createdAt: string }>>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState<string | null>(null);
   
-  const pendingCount = properties.filter(p => p.approvalStatus === "pending").length;
-  const approvedCount = properties.filter(p => p.approvalStatus === "approved").length;
+  const properties: Property[] = (dashboard?.listings.data ?? []).map(mapApiPropertyToProperty);
+  const pendingProperties: Property[] = (dashboard?.pending.data ?? []).map(mapApiPropertyToProperty);
+  const statusCounts = dashboard?.summary.listingsByStatus;
+  const refreshDashboard = useCallback(async (signal?: AbortSignal) => {
+    setDashboardLoading(true);
+    try {
+      const result = await apiGet<NonNullable<typeof dashboard>>(`/admin/dashboard?page=${page}&pendingPage=${pendingPage}&limit=10`, { signal });
+      setDashboard(result);
+      setDashboardError(null);
+    } catch (error) {
+      if (!signal?.aborted) setDashboardError(error instanceof Error ? error.message : "Could not load admin dashboard.");
+    } finally {
+      if (!signal?.aborted) setDashboardLoading(false);
+    }
+  }, [page, pendingPage]);
 
-  const handleApprove = (propertyId: string) => {
-    approveProperty(propertyId);
-    toast.success("Property approved successfully!");
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshDashboard(controller.signal);
+    return () => controller.abort();
+  }, [refreshDashboard]);
+
+  const handleApprove = async (propertyId: string) => {
+    try {
+      await approveProperty(propertyId);
+      await refreshDashboard();
+      toast.success("Property approved successfully!");
+    } catch (error) {
+      console.error("Property approval failed:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to approve property. Please try again.");
+    }
   };
 
   const [rejectDialogOpen, setRejectDialogOpen] = useState<string | null>(null);
 
-  const handleReject = (propertyId: string) => {
-    rejectProperty(propertyId);
-    toast.info("Property rejected");
-    setRejectDialogOpen(null);
+  const handleReject = async (propertyId: string) => {
+    try {
+      await rejectProperty(propertyId);
+      await refreshDashboard();
+      toast.info("Property rejected");
+      setRejectDialogOpen(null);
+    } catch (error) {
+      console.error("Property rejection failed:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to reject property. Please try again.");
+    }
   };
 
   const handleDelete = async (propertyId: string) => {
     try {
       await deleteProperty(propertyId);
+      await refreshDashboard();
       toast.success("Property deleted successfully!");
     } catch (e) {
       console.error("Delete failed:", e);
@@ -53,9 +96,10 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchUsers = async () => {
       try {
-        const data = await apiGet<any[]>("/admin/users");
+        const data = await apiGet<Array<{ id: string; email: string; name: string; role: string; createdAt: string }>>("/admin/users", { signal: controller.signal });
         setUsers(
           data.map((u) => ({
             id: u.id,
@@ -65,30 +109,33 @@ const AdminDashboard = () => {
             createdAt: u.createdAt,
           }))
         );
+        setUsersError(null);
       } catch (e) {
-        // Non-admins or when API is unavailable: keep empty.
-        setUsers([]);
+        if (!controller.signal.aborted) setUsersError(e instanceof Error ? e.message : "Could not load users.");
+      } finally {
+        if (!controller.signal.aborted) setUsersLoading(false);
       }
     };
-    fetchUsers();
+    void fetchUsers();
+    return () => controller.abort();
   }, []);
 
   const stats = [
     {
       title: "Total Properties",
-      value: properties.length,
+      value: dashboard?.summary.totalListings ?? 0,
       icon: Building2,
-      description: "All listings",
+      description: "Total matching listings",
     },
     {
       title: "Approved",
-      value: approvedCount,
+      value: statusCounts?.approved ?? 0,
       icon: CheckCircle,
       description: "Live properties",
     },
     {
       title: "Pending Approval",
-      value: pendingCount,
+      value: statusCounts?.pending ?? 0,
       icon: Clock,
       description: "Awaiting review",
     },
@@ -109,6 +156,9 @@ const AdminDashboard = () => {
           <h1 className="text-3xl font-bold mb-2">Admin Dashboard</h1>
           <p className="text-muted-foreground">Welcome back, {user?.name}</p>
         </div>
+        {dashboardError && <p role="alert" className="mb-4 text-sm text-destructive">{dashboardError}</p>}
+        {(dashboardLoading || usersLoading) && <p className="mb-4 text-sm text-muted-foreground">Loading dashboard data…</p>}
+        {usersError && <p role="alert" className="mb-4 text-sm text-destructive">{usersError}</p>}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           {stats.map((stat) => (
@@ -131,11 +181,11 @@ const AdminDashboard = () => {
             <CardDescription>Review and approve property listings</CardDescription>
           </CardHeader>
           <CardContent>
-            {properties.filter(p => p.approvalStatus === "pending").length === 0 ? (
+            {pendingProperties.length === 0 && !dashboardLoading ? (
               <p className="text-muted-foreground text-center py-8">No pending approvals</p>
             ) : (
               <div className="space-y-4">
-                {properties.filter(p => p.approvalStatus === "pending").map((property) => (
+                {pendingProperties.map((property) => (
                   <div
                     key={property.id}
                     className="flex items-center justify-between p-4 border rounded-lg"
@@ -211,6 +261,13 @@ const AdminDashboard = () => {
                     </div>
                   </div>
                 ))}
+                <div className="flex items-center justify-between pt-2">
+                  <p className="text-sm text-muted-foreground">Page {dashboard?.pending.pagination.page ?? pendingPage} of {dashboard?.pending.pagination.totalPages ?? 0} · {dashboard?.pending.pagination.total ?? 0} pending listings</p>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" disabled={pendingPage <= 1 || dashboardLoading} onClick={() => setPendingPage((current) => Math.max(1, current - 1))}>Previous</Button>
+                    <Button variant="outline" size="sm" disabled={!dashboard?.pending.pagination.totalPages || pendingPage >= dashboard.pending.pagination.totalPages || dashboardLoading} onClick={() => setPendingPage((current) => current + 1)}>Next</Button>
+                  </div>
+                </div>
               </div>
             )}
           </CardContent>
@@ -252,7 +309,7 @@ const AdminDashboard = () => {
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              {properties.slice(0, 10).map((property) => (
+              {properties.map((property) => (
                 <div
                   key={property.id}
                   className="flex items-center justify-between p-4 border rounded-lg"
@@ -302,6 +359,13 @@ const AdminDashboard = () => {
                   </div>
                 </div>
               ))}
+              <div className="flex items-center justify-between pt-2">
+                <p className="text-sm text-muted-foreground">Page {dashboard?.listings.pagination.page ?? page} of {dashboard?.listings.pagination.totalPages ?? 0} · {dashboard?.listings.pagination.total ?? 0} listings</p>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" disabled={page <= 1 || dashboardLoading} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</Button>
+                  <Button variant="outline" size="sm" disabled={!dashboard?.listings.pagination.totalPages || page >= dashboard.listings.pagination.totalPages || dashboardLoading} onClick={() => setPage((current) => current + 1)}>Next</Button>
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>

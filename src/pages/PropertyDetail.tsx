@@ -1,7 +1,7 @@
 import { useParams, Link, useNavigate } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import BackButton from "@/components/BackButton";
-import { useProperties } from "@/contexts/PropertiesContext";
+import { mapApiPropertyToProperty, useProperties } from "@/contexts/PropertiesContext";
 import { useLeads } from "@/contexts/LeadsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -35,14 +35,16 @@ import {
 const PropertyDetail = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { properties, loading, incrementViews, incrementEnquiries, deleteProperty } = useProperties();
+  const { properties, loading, incrementViews, deleteProperty } = useProperties();
   const { addLead } = useLeads();
   const { user, isAdmin } = useAuth();
   const propertyFromList = properties.find((p) => p.id === id);
   const [property, setProperty] = useState<typeof propertyFromList | null>(propertyFromList || null);
   const [isFetchingProperty, setIsFetchingProperty] = useState(false);
   const [didTryFetch, setDidTryFetch] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState(0);
+  const [favoritePending, setFavoritePending] = useState(false);
   const { addToRecentlyViewed } = useRecentlyViewed();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { addToComparison, isInComparison, removeFromComparison } = useComparison();
@@ -56,6 +58,9 @@ const PropertyDetail = () => {
   }, [propertyFromList]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    setDetailError(null);
+    setDidTryFetch(false);
     const fetchOne = async () => {
       if (!id) return;
       if (propertyFromList) return;
@@ -63,25 +68,20 @@ const PropertyDetail = () => {
       if (didTryFetch) return;
       setIsFetchingProperty(true);
       try {
-        const apiProp = await apiGet<any>(`/properties/${id}`);
-        // map minimal shape to frontend (same key names Prisma uses)
-        const mapped = {
-          ...apiProp,
-          amenities: Array.isArray(apiProp.amenities) ? apiProp.amenities : [],
-          images: Array.isArray(apiProp.images) ? apiProp.images : [],
-          coordinates: typeof apiProp.coordinates === "object" ? apiProp.coordinates : { lat: 0, lng: 0 },
-          sellerInfo: typeof apiProp.sellerInfo === "object" ? apiProp.sellerInfo : {},
-        };
-        setProperty(mapped as any);
+        const apiProp = await apiGet<unknown>(`/properties/${id}`, { signal: controller.signal });
+        setProperty(mapApiPropertyToProperty(apiProp));
       } catch (e) {
-        // If backend doesn't have it (or network error), we decide after loading completes.
+        if (!controller.signal.aborted) setDetailError(e instanceof Error ? e.message : "Could not load property.");
       }
       finally {
-        setDidTryFetch(true);
-        setIsFetchingProperty(false);
+        if (!controller.signal.aborted) {
+          setDidTryFetch(true);
+          setIsFetchingProperty(false);
+        }
       }
     };
     void fetchOne();
+    return () => controller.abort();
   }, [id, propertyFromList, property, didTryFetch]);
 
   const isPropertyOwner = property && user && (
@@ -118,6 +118,7 @@ const PropertyDetail = () => {
         <Navbar />
         <div className="container mx-auto px-4 py-20 text-center">
           <h1 className="text-2xl font-bold">Property not found</h1>
+          {detailError && <p role="alert" className="mt-2 text-sm text-destructive">{detailError}</p>}
           <Link to="/" className="mt-4 inline-block text-primary hover:underline">
             Go back to home
           </Link>
@@ -141,12 +142,11 @@ const PropertyDetail = () => {
 
     if (id && property) {
       try {
-        await incrementEnquiries(id);
         await addLead({
           propertyId: id,
           propertyTitle: property.title,
-          sellerId: property.sellerInfo.id,
-          sellerName: property.sellerInfo.name,
+          sellerId: property.sellerId || "",
+          sellerName: property.sellerInfo.name || "Property owner",
           buyerName: buyerName.trim(),
           buyerEmail: buyerEmail.trim(),
           buyerPhone: buyerPhone.trim(),
@@ -180,6 +180,20 @@ const PropertyDetail = () => {
       if (error instanceof Error && error.name !== 'AbortError') {
         toast.error("Failed to share property");
       }
+    }
+  };
+
+  const handleToggleFavorite = async () => {
+    if (favoritePending) return;
+    setFavoritePending(true);
+    try {
+      const wasFavorite = isFavorite(property.id);
+      await toggleFavorite(property.id);
+      toast.success(wasFavorite ? "Removed from favorites" : "Added to favorites");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update favorite.");
+    } finally {
+      setFavoritePending(false);
     }
   };
 
@@ -244,10 +258,8 @@ const PropertyDetail = () => {
                 <Button
                   size="icon"
                   variant="secondary"
-                  onClick={() => {
-                    toggleFavorite(property.id);
-                    toast.success(isFavorite(property.id) ? 'Removed from favorites' : 'Added to favorites');
-                  }}
+                  onClick={() => void handleToggleFavorite()}
+                  disabled={favoritePending}
                 >
                   <Heart
                     className={`h-4 w-4 ${

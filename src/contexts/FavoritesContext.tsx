@@ -1,10 +1,12 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
-import { useAuth } from './AuthContext';
-import { getFavorites as getFavoritesForUser, setFavorites as setFavoritesForUser, subscribeLocalDb } from '@/lib/localDb';
-import { apiGet, apiPost, apiDelete } from "@/lib/api";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useAuth } from "./AuthContext";
+import { getGuestFavorites, setGuestFavorites } from "@/lib/localDb";
+import { apiDelete, apiGet, apiPost } from "@/lib/api";
 
 interface FavoritesContextType {
   favorites: string[];
+  loading: boolean;
+  error: string | null;
   addFavorite: (propertyId: string) => Promise<void>;
   removeFavorite: (propertyId: string) => Promise<void>;
   isFavorite: (propertyId: string) => boolean;
@@ -15,115 +17,97 @@ const FavoritesContext = createContext<FavoritesContextType | undefined>(undefin
 
 export const FavoritesProvider = ({ children }: { children: ReactNode }) => {
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef(new Set<string>());
+  const previousUserId = useRef<string | null>(null);
   const { user } = useAuth();
 
-  const fetchFavorites = useCallback(async () => {
-    if (!user) {
+  const fetchFavorites = useCallback(async (signal?: AbortSignal) => {
+    const nextUserId = user?.id ?? null;
+    if (previousUserId.current !== nextUserId) {
+      previousUserId.current = nextUserId;
       setFavorites([]);
-      return;
     }
-
+    setLoading(true);
+    setError(null);
     try {
-      try {
-        const apiFavs = await apiGet<{ propertyId: string }[]>("/favorites");
-        setFavorites(apiFavs.map(f => f.propertyId));
+      if (!user) {
+        setFavorites(getGuestFavorites());
         return;
-      } catch (apiError) {
-        console.warn("Falling back to local favorites:", apiError);
       }
-
-      setFavorites(getFavoritesForUser(user.id));
-    } catch (error) {
-      console.error('Error fetching favorites:', error);
-      setFavorites([]);
+      const result = await apiGet<{ propertyId: string }[]>("/favorites", { signal });
+      setFavorites(result.map((favorite) => favorite.propertyId));
+    } catch (reason) {
+      if (!(reason instanceof Error && reason.message === "Request cancelled")) {
+        setError(reason instanceof Error ? reason.message : "Could not load favorites.");
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
   }, [user]);
 
   useEffect(() => {
-    fetchFavorites();
-    const unsub = subscribeLocalDb(fetchFavorites);
-    return unsub;
-  }, [user, fetchFavorites]);
+    const controller = new AbortController();
+    void fetchFavorites(controller.signal);
+    return () => controller.abort();
+  }, [fetchFavorites]);
 
   const addFavorite = async (propertyId: string) => {
-    if (!user) {
-      throw new Error('You must be logged in to add favorites');
-    }
-
+    if (!propertyId.trim() || pending.current.has(propertyId)) return;
+    if (favorites.includes(propertyId)) return;
+    pending.current.add(propertyId);
     try {
-      // Input validation
-      if (!propertyId || !propertyId.trim()) {
-        throw new Error('Invalid property ID');
-      }
-
-      try {
+      if (user) {
         await apiPost("/favorites", { propertyId });
-        setFavorites(prev =>
-          prev.includes(propertyId) ? prev : [...prev, propertyId]
-        );
-        return;
-      } catch (apiError) {
-        console.warn("Falling back to local addFavorite:", apiError);
+        setFavorites((current) => current.includes(propertyId) ? current : [...current, propertyId]);
+      } else {
+        const current = getGuestFavorites();
+        const next = current.includes(propertyId) ? current : [...current, propertyId];
+        setGuestFavorites(next);
+        setFavorites(next);
       }
-
-      const current = getFavoritesForUser(user.id);
-      if (current.includes(propertyId)) return;
-      const next = [...current, propertyId];
-      setFavoritesForUser(user.id, next);
-      setFavorites(next);
-    } catch (error) {
-      console.error('Error adding favorite:', error);
-      throw error;
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save favorite.");
+      throw reason;
+    } finally {
+      pending.current.delete(propertyId);
     }
   };
 
   const removeFavorite = async (propertyId: string) => {
-    if (!user) {
-      throw new Error('You must be logged in to remove favorites');
-    }
-
+    if (pending.current.has(propertyId)) return;
+    pending.current.add(propertyId);
     try {
-      try {
+      if (user) {
         await apiDelete(`/favorites/${propertyId}`);
-        setFavorites(prev => prev.filter(id => id !== propertyId));
-        return;
-      } catch (apiError) {
-        console.warn("Falling back to local removeFavorite:", apiError);
+        setFavorites((current) => current.filter((id) => id !== propertyId));
+      } else {
+        const next = getGuestFavorites().filter((id) => id !== propertyId);
+        setGuestFavorites(next);
+        setFavorites(next);
       }
-
-      const current = getFavoritesForUser(user.id);
-      const next = current.filter((id) => id !== propertyId);
-      setFavoritesForUser(user.id, next);
-      setFavorites(next);
-    } catch (error) {
-      console.error('Error removing favorite:', error);
-      throw error;
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not remove favorite.");
+      throw reason;
+    } finally {
+      pending.current.delete(propertyId);
     }
   };
 
-  const isFavorite = (propertyId: string) => {
-    return favorites.includes(propertyId);
-  };
-
+  const isFavorite = (propertyId: string) => favorites.includes(propertyId);
   const toggleFavorite = async (propertyId: string) => {
-    if (isFavorite(propertyId)) {
-      await removeFavorite(propertyId);
-    } else {
-      await addFavorite(propertyId);
-    }
+    if (isFavorite(propertyId)) await removeFavorite(propertyId);
+    else await addFavorite(propertyId);
   };
 
-  return (
-    <FavoritesContext.Provider value={{ favorites, addFavorite, removeFavorite, isFavorite, toggleFavorite }}>
-      {children}
-    </FavoritesContext.Provider>
-  );
+  return <FavoritesContext.Provider value={{ favorites, loading, error, addFavorite, removeFavorite, isFavorite, toggleFavorite }}>{children}</FavoritesContext.Provider>;
 };
 
 export const useFavorites = () => {
   const context = useContext(FavoritesContext);
-  if (!context) {
-    throw new Error('useFavorites must be used within FavoritesProvider');
-  }
+  if (!context) throw new Error("useFavorites must be used within FavoritesProvider");
   return context;
 };

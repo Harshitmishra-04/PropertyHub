@@ -1,19 +1,21 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import PropertyCard from "@/components/PropertyCard";
-import { useProperties } from "@/contexts/PropertiesContext";
+import { useProperties, type Property } from "@/contexts/PropertiesContext";
 import { aiService } from "@/services/aiService";
 import { Sparkles, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
+type RecommendedProperty = Property & { aiReason: string; aiScore: number };
+
 const AIRecommendations = () => {
   const { properties } = useProperties();
-  const [recommendations, setRecommendations] = useState<any[]>([]);
+  const [recommendations, setRecommendations] = useState<RecommendedProperty[]>([]);
   const [loading, setLoading] = useState(false);
   const didAutoLoad = useRef(false);
 
-  const loadRecommendations = async () => {
+  const loadRecommendations = useCallback(async () => {
     setLoading(true);
     try {
       if (!Array.isArray(properties) || properties.length === 0) {
@@ -33,12 +35,10 @@ const AIRecommendations = () => {
         approvedProperties
       );
 
-      const recommendedProperties = aiRecommendations
-        .map((rec) => {
+      const recommendedProperties = aiRecommendations.flatMap((rec): RecommendedProperty[] => {
           const property = approvedProperties.find((p) => p.id === rec.propertyId);
-          return property ? { ...property, aiReason: rec.reason, aiScore: rec.score } : null;
-        })
-        .filter(Boolean);
+          return property ? [{ ...property, aiReason: rec.reason, aiScore: rec.score }] : [];
+        });
 
       setRecommendations(recommendedProperties);
     } catch (error) {
@@ -47,14 +47,14 @@ const AIRecommendations = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [properties]);
 
   useEffect(() => {
     if (!Array.isArray(properties) || properties.length === 0) return;
     if (didAutoLoad.current) return;
     didAutoLoad.current = true;
     void loadRecommendations();
-  }, [properties]);
+  }, [properties, loadRecommendations]);
 
   if (recommendations.length === 0 && !loading) {
     return null;
@@ -98,7 +98,7 @@ const AIRecommendations = () => {
           </div>
         ) : (
           <div className="grid gap-6 md:grid-cols-3">
-            {recommendations.map((property: any) => (
+            {recommendations.map((property) => (
               <div key={property.id} className="relative">
                 {property.aiReason && (
                   <Card className="mb-2 bg-primary/5 border-primary/20">

@@ -1,9 +1,12 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
-import { useAuth } from './AuthContext';
-import { getRecentlyViewed as getRecentlyViewedForUser, setRecentlyViewed as setRecentlyViewedForUser, subscribeLocalDb } from "@/lib/localDb";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useAuth } from "./AuthContext";
+import { apiGet, apiPost } from "@/lib/api";
+import { getGuestRecentlyViewed, setGuestRecentlyViewed } from "@/lib/localDb";
 
 interface RecentlyViewedContextType {
   recentlyViewed: string[];
+  loading: boolean;
+  error: string | null;
   addToRecentlyViewed: (propertyId: string) => Promise<void>;
 }
 
@@ -11,67 +14,63 @@ const RecentlyViewedContext = createContext<RecentlyViewedContextType | undefine
 
 export const RecentlyViewedProvider = ({ children }: { children: ReactNode }) => {
   const [recentlyViewed, setRecentlyViewed] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const previousUserId = useRef<string | null>(null);
   const { user } = useAuth();
 
-  const fetchRecentlyViewed = useCallback(async () => {
-    if (!user) {
+  const fetchRecent = useCallback(async (signal?: AbortSignal) => {
+    const nextUserId = user?.id ?? null;
+    if (previousUserId.current !== nextUserId) {
+      previousUserId.current = nextUserId;
       setRecentlyViewed([]);
-      return;
     }
-
+    setLoading(true);
     try {
-      setRecentlyViewed(getRecentlyViewedForUser(user.id).slice(0, 10));
-    } catch (error) {
-      console.error('Error fetching recently viewed:', error);
-      setRecentlyViewed([]);
+      if (!user) {
+        setRecentlyViewed(getGuestRecentlyViewed().slice(0, 10));
+        setError(null);
+        return;
+      }
+      const rows = await apiGet<{ propertyId: string }[]>("/recently-viewed", { signal });
+      setRecentlyViewed(rows.map((row) => row.propertyId));
+      setError(null);
+    } catch (reason) {
+      if (!(reason instanceof Error && reason.message === "Request cancelled")) setError(reason instanceof Error ? reason.message : "Could not load recently viewed properties.");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
   }, [user]);
 
   useEffect(() => {
-    fetchRecentlyViewed();
-    const unsub = subscribeLocalDb(fetchRecentlyViewed);
-    return unsub;
-  }, [user, fetchRecentlyViewed]);
+    const controller = new AbortController();
+    void fetchRecent(controller.signal);
+    return () => controller.abort();
+  }, [fetchRecent]);
 
   const addToRecentlyViewed = async (propertyId: string) => {
-    if (!user) {
-      // For guest users, store in localStorage as fallback
-      const stored = localStorage.getItem('recentlyViewed');
-      const storedList = stored ? JSON.parse(stored) : [];
-      const filtered = storedList.filter((id: string) => id !== propertyId);
-      const updated = [propertyId, ...filtered].slice(0, 10);
-      localStorage.setItem('recentlyViewed', JSON.stringify(updated));
-      setRecentlyViewed(updated);
-      return;
-    }
-
+    if (!propertyId.trim()) return;
     try {
-      // Input validation
-      if (!propertyId || !propertyId.trim()) {
-        throw new Error('Invalid property ID');
+      if (user) {
+        await apiPost("/recently-viewed", { propertyId });
+      } else {
+        const next = [propertyId, ...getGuestRecentlyViewed().filter((id) => id !== propertyId)].slice(0, 10);
+        setGuestRecentlyViewed(next);
+        setRecentlyViewed(next);
+        return;
       }
-      const current = getRecentlyViewedForUser(user.id);
-      const filtered = current.filter((id) => id !== propertyId);
-      const next = [propertyId, ...filtered].slice(0, 10);
-      setRecentlyViewedForUser(user.id, next);
-      setRecentlyViewed(next);
-    } catch (error) {
-      console.error('Error adding to recently viewed:', error);
-      throw error;
+      setRecentlyViewed((current) => [propertyId, ...current.filter((id) => id !== propertyId)].slice(0, 10));
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not record recently viewed property.");
     }
   };
 
-  return (
-    <RecentlyViewedContext.Provider value={{ recentlyViewed, addToRecentlyViewed }}>
-      {children}
-    </RecentlyViewedContext.Provider>
-  );
+  return <RecentlyViewedContext.Provider value={{ recentlyViewed, loading, error, addToRecentlyViewed }}>{children}</RecentlyViewedContext.Provider>;
 };
 
 export const useRecentlyViewed = () => {
   const context = useContext(RecentlyViewedContext);
-  if (!context) {
-    throw new Error('useRecentlyViewed must be used within RecentlyViewedProvider');
-  }
+  if (!context) throw new Error("useRecentlyViewed must be used within RecentlyViewedProvider");
   return context;
 };

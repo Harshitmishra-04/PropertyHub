@@ -10,9 +10,12 @@ export const isValidEmail = (email: string): boolean => {
 
 // Phone validation (basic)
 export const isValidPhone = (phone: string): boolean => {
-  const phoneRegex = /^[\d\s\-\+\(\)]+$/;
+  const phoneRegex = /^[\d\s+()-]+$/;
   return phoneRegex.test(phone) && phone.replace(/\D/g, '').length >= 10;
 };
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
 
 // Sanitize string input
 export const sanitizeString = (input: string, maxLength?: number): string => {
@@ -34,7 +37,8 @@ export const sanitizeString = (input: string, maxLength?: number): string => {
 };
 
 // Validate property data
-export const validateProperty = (property: any): { valid: boolean; errors: string[] } => {
+export const validateProperty = (value: unknown): { valid: boolean; errors: string[] } => {
+  const property = asRecord(value);
   const errors: string[] = [];
 
   if (!property.title || typeof property.title !== 'string' || property.title.trim().length < 3) {
@@ -89,7 +93,8 @@ export const validateProperty = (property: any): { valid: boolean; errors: strin
 };
 
 // Validate review data
-export const validateReview = (review: any): { valid: boolean; errors: string[] } => {
+export const validateReview = (value: unknown): { valid: boolean; errors: string[] } => {
+  const review = asRecord(value);
   const errors: string[] = [];
 
   if (!review.propertyId || typeof review.propertyId !== 'string') {
@@ -115,7 +120,8 @@ export const validateReview = (review: any): { valid: boolean; errors: string[] 
 };
 
 // Validate lead data
-export const validateLead = (lead: any): { valid: boolean; errors: string[] } => {
+export const validateLead = (value: unknown): { valid: boolean; errors: string[] } => {
+  const lead = asRecord(value);
   const errors: string[] = [];
 
   if (!lead.buyerName || typeof lead.buyerName !== 'string' || lead.buyerName.trim().length < 2) {

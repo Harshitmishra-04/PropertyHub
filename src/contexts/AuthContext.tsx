@@ -1,5 +1,4 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { subscribeLocalDb } from '@/lib/localDb';
 import { apiGet, apiPost } from "@/lib/api";
 
 export interface User {
@@ -27,22 +26,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
     const hydrate = async () => {
       try {
         const token = localStorage.getItem("ph:token");
         if (token) {
-          const me = await apiGet<User>("/auth/me");
-          setUser(me);
+          const me = await apiGet<User>("/auth/me", { signal: controller.signal });
+          if (active) setUser(me);
         }
-      } catch {
-        setUser(null);
+      } catch (error) {
+        if (active && !(error instanceof Error && error.message === "Request cancelled")) setUser(null);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
+    const onUnauthorized = () => {
+      localStorage.removeItem("ph:token");
+      setUser(null);
+    };
+    window.addEventListener("propertyhub:unauthorized", onUnauthorized);
     hydrate();
-    const unsub = subscribeLocalDb(() => {});
-    return unsub;
+    return () => {
+      active = false;
+      controller.abort();
+      window.removeEventListener("propertyhub:unauthorized", onUnauthorized);
+    };
   }, []);
 
   const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
@@ -64,9 +73,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       localStorage.setItem("ph:token", result.token);
       setUser(result.user);
       return { success: true };
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Login error:', error);
-      return { success: false, error: error.message || 'An unexpected error occurred. Please try again.' };
+      return { success: false, error: error instanceof Error ? error.message : 'An unexpected error occurred. Please try again.' };
     }
   };
 
@@ -93,9 +102,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       localStorage.setItem("ph:token", result.token);
       setUser(result.user);
       return { success: true };
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Signup error:', error);
-      return { success: false, error: error.message || 'An unexpected error occurred. Please try again.' };
+      return { success: false, error: error instanceof Error ? error.message : 'An unexpected error occurred. Please try again.' };
     }
   };
 

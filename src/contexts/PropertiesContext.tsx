@@ -1,12 +1,5 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
 import { useAuth } from './AuthContext';
-import {
-  addPropertyLocal,
-  deletePropertyLocal,
-  listProperties,
-  subscribeLocalDb,
-  updatePropertyLocal,
-} from "@/lib/localDb";
 import { apiGet, apiPost, apiPatch, apiDelete } from "@/lib/api";
 
 export interface SellerInfo {
@@ -50,7 +43,7 @@ export interface Property {
   constructionStatus: "ready" | "under-construction";
   floorPlan?: string;
   virtualTour?: string;
-  sellerInfo: SellerInfo;
+  sellerInfo: Partial<SellerInfo>;
   featured: boolean;
   listingPackage?: "free" | "featured" | "premium" | "banner";
   createdAt: string;
@@ -69,147 +62,107 @@ export interface Property {
 
 interface PropertiesContextType {
   properties: Property[];
+  totalProperties: number;
+  propertiesTruncated: boolean;
   loading: boolean;
+  error: string | null;
   addProperty: (property: Omit<Property, 'id' | 'approvalStatus' | 'createdAt' | 'updatedAt' | 'views' | 'enquiries'>) => Promise<void>;
   deleteProperty: (propertyId: string) => Promise<void>;
   updateProperty: (propertyId: string, updates: Partial<Property>) => Promise<void>;
   approveProperty: (propertyId: string) => Promise<void>;
   rejectProperty: (propertyId: string) => Promise<void>;
   incrementViews: (propertyId: string) => Promise<void>;
-  incrementEnquiries: (propertyId: string) => Promise<void>;
 }
 
 const PropertiesContext = createContext<PropertiesContextType | undefined>(undefined);
 
 // Helper function to convert API property (Prisma) to app property
-const mapApiPropertyToProperty = (apiProp: any): Property => {
-  const parseJsonArray = (value: any): string[] => {
-    if (Array.isArray(value)) return value as string[];
-    if (typeof value === "string") {
-      try {
-        const parsed = JSON.parse(value);
-        return Array.isArray(parsed) ? (parsed as string[]) : [];
-      } catch {
-        return [];
-      }
+// eslint-disable-next-line react-refresh/only-export-components
+export const mapApiPropertyToProperty = (value: unknown): Property => {
+  const apiProp = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+  const stringValue = (input: unknown, fallback = "") => typeof input === "string" ? input : fallback;
+  const optionalNumber = (input: unknown) => input === null || input === undefined || input === "" ? undefined : Number.isFinite(Number(input)) ? Number(input) : undefined;
+  const parseJsonRecord = (input: unknown): Record<string, unknown> => {
+    if (typeof input === "string") {
+      try { input = JSON.parse(input) as unknown; } catch { return {}; }
     }
-    return [];
+    return typeof input === "object" && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
   };
-
-  const coordinates =
-    typeof apiProp.coordinates === "object"
-      ? apiProp.coordinates
-      : typeof apiProp.coordinates === "string"
-      ? JSON.parse(apiProp.coordinates)
-      : { lat: 0, lng: 0 };
-
-  const sellerInfo =
-    typeof apiProp.sellerInfo === "object"
-      ? apiProp.sellerInfo
-      : typeof apiProp.sellerInfo === "string"
-      ? JSON.parse(apiProp.sellerInfo)
-      : {};
-
-  const neighborhood = apiProp.neighborhood
-    ? typeof apiProp.neighborhood === "object"
-      ? apiProp.neighborhood
-      : JSON.parse(apiProp.neighborhood)
-    : undefined;
-
+  const parseJsonArray = (input: unknown): string[] => {
+    if (typeof input === "string") {
+      try { input = JSON.parse(input) as unknown; } catch { return []; }
+    }
+    return Array.isArray(input) ? input.filter((item): item is string => typeof item === "string") : [];
+  };
+  const image = stringValue(apiProp.image, "/placeholder.svg");
+  const coordinateRecord = parseJsonRecord(apiProp.coordinates);
+  const lat = optionalNumber(coordinateRecord.lat);
+  const lng = optionalNumber(coordinateRecord.lng);
+  const sellerInfo = parseJsonRecord(apiProp.sellerInfo) as Partial<SellerInfo>;
+  const neighborhood = apiProp.neighborhood ? parseJsonRecord(apiProp.neighborhood) as NeighborhoodInsights : undefined;
+  const type = apiProp.type === "rent" || apiProp.type === "leasing" ? apiProp.type : "sale";
+  const propertyTypes = ["Apartment", "Villa", "Plot", "Commercial", "House"] as const;
+  const propertyType = propertyTypes.find((item) => item === apiProp.propertyType) ?? "Apartment";
+  const approvals = ["pending", "approved", "rejected"] as const;
+  const approvalStatus = approvals.find((item) => item === apiProp.approvalStatus) ?? "pending";
+  const constructionStatus = apiProp.constructionStatus === "under-construction" ? "under-construction" : "ready";
+  const furnishing = ["furnished", "semi-furnished", "unfurnished"] as const;
+  const images = parseJsonArray(apiProp.images);
+  const createdAt = stringValue(apiProp.createdAt, new Date().toISOString());
   return {
-    id: apiProp.id,
-    sellerId: apiProp.sellerId || undefined,
-    title: apiProp.title || "Untitled Property",
-    price: Number(apiProp.price) || 0,
-    location: apiProp.location || "",
-    city: apiProp.city || "",
-    locality: apiProp.locality || "",
-    bedrooms: Number(apiProp.bedrooms) || 0,
-    bathrooms: Number(apiProp.bathrooms) || 0,
-    area: Number(apiProp.area) || 0,
-    image: apiProp.image || "/placeholder.svg",
-    type: apiProp.type || "sale",
-    propertyType: apiProp.propertyType || "Apartment",
-    description: apiProp.description || "",
-    amenities: parseJsonArray(apiProp.amenities),
-    images: (() => {
-      const parsedImages = parseJsonArray(apiProp.images);
-      if (parsedImages.length > 0) return parsedImages;
-      return [apiProp.image || "/placeholder.svg"];
-    })(),
-    coordinates,
-    approvalStatus: apiProp.approvalStatus || "pending",
-    constructionStatus: apiProp.constructionStatus || "ready",
-    floorPlan: apiProp.floorPlan || undefined,
-    virtualTour: apiProp.virtualTour || undefined,
-    sellerInfo: sellerInfo as SellerInfo,
-    featured: Boolean(apiProp.featured),
-    listingPackage: apiProp.listingPackage || "free",
-    createdAt: apiProp.createdAt || new Date().toISOString(),
-    updatedAt: apiProp.updatedAt || new Date().toISOString(),
-    views: Number(apiProp.views) || 0,
-    enquiries: Number(apiProp.enquiries) || 0,
-    neighborhood,
-    facing: apiProp.facing || undefined,
-    furnished: apiProp.furnished || undefined,
-    parking: apiProp.parking ? Number(apiProp.parking) : undefined,
-    floor: apiProp.floor ? Number(apiProp.floor) : undefined,
-    totalFloors: apiProp.totalFloors ? Number(apiProp.totalFloors) : undefined,
-    age: apiProp.age ? Number(apiProp.age) : undefined,
-    bhk: apiProp.bhk ? Number(apiProp.bhk) : undefined,
+    id: stringValue(apiProp.id), sellerId: stringValue(apiProp.sellerId) || undefined,
+    title: stringValue(apiProp.title, "Untitled Property"), price: optionalNumber(apiProp.price) ?? 0,
+    location: stringValue(apiProp.location), city: stringValue(apiProp.city), locality: stringValue(apiProp.locality),
+    bedrooms: optionalNumber(apiProp.bedrooms) ?? 0, bathrooms: optionalNumber(apiProp.bathrooms) ?? 0,
+    area: optionalNumber(apiProp.area) ?? 0, image, type, propertyType, description: stringValue(apiProp.description),
+    amenities: parseJsonArray(apiProp.amenities), images: images.length ? images : [image],
+    coordinates: { lat: lat ?? 0, lng: lng ?? 0 }, approvalStatus, constructionStatus,
+    floorPlan: stringValue(apiProp.floorPlan) || undefined, virtualTour: stringValue(apiProp.virtualTour) || undefined,
+    sellerInfo, featured: apiProp.featured === true,
+    listingPackage: apiProp.listingPackage === "featured" || apiProp.listingPackage === "premium" || apiProp.listingPackage === "banner" ? apiProp.listingPackage : "free",
+    createdAt, updatedAt: stringValue(apiProp.updatedAt, createdAt), views: optionalNumber(apiProp.views) ?? 0,
+    enquiries: optionalNumber(apiProp.enquiries) ?? 0, neighborhood, facing: stringValue(apiProp.facing) || undefined,
+    furnished: furnishing.find((item) => item === apiProp.furnished), parking: optionalNumber(apiProp.parking),
+    floor: optionalNumber(apiProp.floor), totalFloors: optionalNumber(apiProp.totalFloors), age: optionalNumber(apiProp.age), bhk: optionalNumber(apiProp.bhk),
   };
 };
 
 export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
   const [properties, setProperties] = useState<Property[]>([]);
+  const [totalProperties, setTotalProperties] = useState(0);
+  const [propertiesTruncated, setPropertiesTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const activeRequests = useRef(new Set<string>());
+  const previousUserId = useRef<string | null>(null);
   const { user } = useAuth();
 
-  const fetchProperties = useCallback(async () => {
+  const fetchProperties = useCallback(async (signal?: AbortSignal) => {
+    const nextUserId = user?.id ?? null;
+    if (previousUserId.current !== nextUserId) {
+      previousUserId.current = nextUserId;
+      setProperties([]);
+    }
     try {
       setLoading(true);
-      // Try backend API first
-      try {
-        const apiProps = await apiGet<any[]>("/properties");
-        const mapped = apiProps.map(mapApiPropertyToProperty);
-
-        const filtered = mapped.filter((p) => {
-          if (user?.role === "admin") return true;
-          if (!user) return p.approvalStatus === "approved";
-          const isOwn =
-            p.sellerInfo?.id === user.id || p.sellerInfo?.email === user.email;
-          return p.approvalStatus === "approved" || isOwn;
-        });
-
-        setProperties(filtered);
-        return;
-      } catch (apiError) {
-        console.warn("Falling back to local properties:", apiError);
-      }
-
-      // Fallback to local storage
-      const allLocal = listProperties();
-      const filteredLocal = allLocal.filter((p) => {
-        if (user?.role === "admin") return true;
-        if (!user) return p.approvalStatus === "approved";
-        const isOwn =
-          p.sellerInfo?.id === user.id || p.sellerInfo?.email === user.email;
-        return p.approvalStatus === "approved" || isOwn;
-      });
-
-      setProperties(filteredLocal);
-    } catch (error: any) {
-      console.error('Error fetching properties:', error);
-      setProperties([]);
+      const result = await apiGet<{ data: unknown[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>("/properties?limit=100", { signal });
+      const mapped = result.data.map(mapApiPropertyToProperty);
+      setProperties(mapped.filter((property) => property.approvalStatus === "approved" || user?.role === "admin" || property.sellerId === user?.id));
+      setTotalProperties(result.pagination.total);
+      setPropertiesTruncated(result.pagination.total > result.data.length);
+      setError(null);
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message === "Request cancelled") return;
+      setError(error instanceof Error ? error.message : "Could not load properties.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [user]);
 
   useEffect(() => {
-    fetchProperties();
-    const unsub = subscribeLocalDb(fetchProperties);
-    return unsub;
+    const controller = new AbortController();
+    void fetchProperties(controller.signal);
+    return () => controller.abort();
   }, [fetchProperties]);
 
   const addProperty = async (property: Omit<Property, 'id' | 'approvalStatus' | 'createdAt' | 'updatedAt' | 'views' | 'enquiries'>) => {
@@ -225,20 +178,21 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
         throw new Error('Location is required');
       }
 
-      // Logged-in users should persist to backend only
-      if (user) {
-        const created = await apiPost<any>("/properties", {
-          ...property,
-          approvalStatus: "pending",
+      if (!user) throw new Error("Please sign in before submitting a property.");
+      const key = "create-property";
+      if (activeRequests.current.has(key)) return;
+      activeRequests.current.add(key);
+      try {
+        const { sellerInfo, featured: _featured, listingPackage: _listingPackage, ...editableFields } = property;
+        const created = await apiPost<unknown>("/properties", {
+          ...editableFields,
+          sellerInfo: { phone: sellerInfo.phone, type: sellerInfo.type, company: sellerInfo.company },
         });
         const mapped = mapApiPropertyToProperty(created);
         setProperties((prev) => [mapped, ...prev]);
-        return;
+      } finally {
+        activeRequests.current.delete(key);
       }
-
-      // Guest fallback (local-only mode)
-      const newProperty = addPropertyLocal(property);
-      setProperties((prev) => [newProperty, ...prev]);
     } catch (error) {
       console.error('Error adding property:', error);
       throw error;
@@ -247,17 +201,8 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
 
   const deleteProperty = async (propertyId: string) => {
     try {
-      // If logged in, always try backend first.
-      // If backend fails (401/403/500), we should NOT silently fall back to local,
-      // otherwise admin thinks delete succeeded but nothing changes on the live DB.
-      if (user) {
-        await apiDelete(`/properties/${propertyId}`);
-        setProperties((prev) => prev.filter((p) => p.id !== propertyId));
-        return;
-      }
-
-      // Guest/unknown auth: fallback to local behavior.
-      deletePropertyLocal(propertyId);
+      if (!user) throw new Error("Please sign in to delete a property.");
+      await apiDelete(`/properties/${propertyId}`);
       setProperties((prev) => prev.filter((p) => p.id !== propertyId));
     } catch (error) {
       console.error("Error deleting property:", error);
@@ -267,17 +212,10 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
 
   const updateProperty = async (propertyId: string, updates: Partial<Property>) => {
     try {
-      if (user) {
-        const updatedApi = await apiPatch<any>(`/properties/${propertyId}`, updates);
-        const mapped = mapApiPropertyToProperty(updatedApi);
-        setProperties((prev) => prev.map((p) => (p.id === propertyId ? mapped : p)));
-        return;
-      }
-
-      const updatedLocal = updatePropertyLocal(propertyId, updates);
-      if (updatedLocal) {
-        setProperties((prev) => prev.map((p) => (p.id === propertyId ? updatedLocal : p)));
-      }
+      if (!user) throw new Error("Please sign in to update a property.");
+      const updatedApi = await apiPatch<unknown>(`/properties/${propertyId}`, updates);
+      const mapped = mapApiPropertyToProperty(updatedApi);
+      setProperties((prev) => prev.map((p) => (p.id === propertyId ? mapped : p)));
     } catch (error) {
       console.error('Error updating property:', error);
       throw error;
@@ -286,45 +224,36 @@ export const PropertiesProvider = ({ children }: { children: ReactNode }) => {
 
   const incrementViews = async (propertyId: string) => {
     try {
-      const property = properties.find(p => p.id === propertyId);
-      if (property) {
-        await updateProperty(propertyId, { views: (property.views || 0) + 1 });
-      }
+      await apiPost<void>(`/properties/${propertyId}/view`, {});
+      setProperties((prev) => prev.map((property) => property.id === propertyId ? { ...property, views: property.views + 1 } : property));
     } catch (error) {
       console.error('Error incrementing views:', error);
     }
   };
 
-  const incrementEnquiries = async (propertyId: string) => {
-    try {
-      const property = properties.find(p => p.id === propertyId);
-      if (property) {
-        await updateProperty(propertyId, { enquiries: (property.enquiries || 0) + 1 });
-      }
-    } catch (error) {
-      console.error('Error incrementing enquiries:', error);
-    }
-  };
-
   const approveProperty = async (propertyId: string) => {
-    await updateProperty(propertyId, { approvalStatus: 'approved' });
+    await apiPatch(`/admin/properties/${propertyId}/moderation`, { approvalStatus: "approved" });
+    await fetchProperties();
   };
 
   const rejectProperty = async (propertyId: string) => {
-    await updateProperty(propertyId, { approvalStatus: 'rejected' });
+    await apiPatch(`/admin/properties/${propertyId}/moderation`, { approvalStatus: "rejected" });
+    await fetchProperties();
   };
 
   return (
     <PropertiesContext.Provider value={{
       properties: Array.isArray(properties) ? properties : [],
+      totalProperties,
+      propertiesTruncated,
       loading,
+      error,
       addProperty,
       deleteProperty,
       updateProperty,
       approveProperty,
       rejectProperty,
       incrementViews,
-      incrementEnquiries,
     }}>
       {children}
     </PropertiesContext.Provider>

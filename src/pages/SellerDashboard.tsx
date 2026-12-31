@@ -1,6 +1,7 @@
+import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useProperties } from "@/contexts/PropertiesContext";
-import { useLeads } from "@/contexts/LeadsContext";
+import { mapApiPropertyToProperty, type Property } from "@/contexts/PropertiesContext";
+import { useLeads, type Lead } from "@/contexts/LeadsContext";
 import Navbar from "@/components/Navbar";
 import BackButton from "@/components/BackButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,27 +25,52 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { apiGet } from "@/lib/api";
+
+interface SellerDashboardResponse {
+  summary: { listingsByStatus: Record<string, number>; totalListings: number; totalViews: number; totalEnquiries: number; leadsByStatus: Record<string, number>; totalLeads: number };
+  listings: { data: unknown[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+}
 
 const SellerDashboard = () => {
+  const [pendingLeadId, setPendingLeadId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [dashboard, setDashboard] = useState<SellerDashboardResponse | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   const { user } = useAuth();
-  const { properties } = useProperties();
-  const { leads, getLeadsBySeller, updateLeadStatus, deleteLead } = useLeads();
+  const { leads, getLeadsBySeller, updateLeadStatus, deleteLead, loading: leadsLoading, error: leadsError } = useLeads();
 
-  const sellerProperties = properties.filter(
-    p => p.sellerInfo.id === user?.id || p.sellerInfo.email === user?.email
-  );
+  useEffect(() => {
+    const controller = new AbortController();
+    setDashboardLoading(true);
+    void apiGet<SellerDashboardResponse>(`/seller/dashboard?page=${page}&limit=10`, { signal: controller.signal })
+      .then((result) => { setDashboard(result); setDashboardError(null); })
+      .catch((error: unknown) => { if (!controller.signal.aborted) setDashboardError(error instanceof Error ? error.message : "Could not load seller dashboard."); })
+      .finally(() => { if (!controller.signal.aborted) setDashboardLoading(false); });
+    return () => controller.abort();
+  }, [page]);
 
+  const sellerProperties: Property[] = (dashboard?.listings.data ?? []).map(mapApiPropertyToProperty);
   const sellerLeads = user ? getLeadsBySeller(user.id) : [];
+  const summary = dashboard?.summary;
+  const totalViews = summary?.totalViews ?? 0;
+  const totalEnquiries = summary?.totalEnquiries ?? 0;
+  const newLeads = summary?.leadsByStatus.new ?? 0;
+  const contactedLeads = summary?.leadsByStatus.contacted ?? 0;
+  const interestedLeads = summary?.leadsByStatus.interested ?? 0;
+  const activeLeads = newLeads + contactedLeads + interestedLeads;
 
-  const totalViews = sellerProperties.reduce((sum, p) => sum + (p.views || 0), 0);
-  const totalEnquiries = sellerProperties.reduce((sum, p) => sum + (p.enquiries || 0), 0);
-  const newLeads = sellerLeads.filter(l => l.status === 'new').length;
-  const contactedLeads = sellerLeads.filter(l => l.status === 'contacted').length;
-  const interestedLeads = sellerLeads.filter(l => l.status === 'interested').length;
-
-  const handleStatusChange = (leadId: string, status: string, notes?: string) => {
-    updateLeadStatus(leadId, status as any, notes);
-    toast.success("Lead status updated");
+  const handleStatusChange = async (leadId: string, status: Lead["status"], notes?: string) => {
+    setPendingLeadId(leadId);
+    try {
+      await updateLeadStatus(leadId, status, notes);
+      toast.success("Lead status updated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update lead.");
+    } finally {
+      setPendingLeadId(null);
+    }
   };
 
   const getStatusColor = (status: string) => {
@@ -67,6 +93,9 @@ const SellerDashboard = () => {
           <h1 className="mb-2 text-3xl font-bold">Seller Dashboard</h1>
           <p className="text-muted-foreground">Manage your properties and leads</p>
         </div>
+        {(dashboardError || leadsError) && <p role="alert" className="mb-4 text-sm text-destructive">{dashboardError || leadsError}</p>}
+        {(dashboardLoading || leadsLoading) && <p className="mb-4 text-sm text-muted-foreground">Loading dashboard data…</p>}
+        {(propertiesLoading || leadsLoading) && <p className="mb-4 text-sm text-muted-foreground">Loading seller data…</p>}
 
         <div className="mb-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           <Card>
@@ -75,8 +104,8 @@ const SellerDashboard = () => {
               <Building2 className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{sellerProperties.length}</div>
-              <p className="text-xs text-muted-foreground">Total listings</p>
+              <div className="text-2xl font-bold">{summary?.totalListings ?? 0}</div>
+              <p className="text-xs text-muted-foreground">{summary?.listingsByStatus.pending ?? 0} pending · {summary?.listingsByStatus.approved ?? 0} approved · {summary?.listingsByStatus.rejected ?? 0} rejected</p>
             </CardContent>
           </Card>
 
@@ -108,8 +137,8 @@ const SellerDashboard = () => {
               <TrendingUp className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{sellerLeads.length}</div>
-              <p className="text-xs text-muted-foreground">{newLeads} new leads</p>
+              <div className="text-2xl font-bold">{activeLeads}</div>
+              <p className="text-xs text-muted-foreground">{newLeads} new · {contactedLeads} contacted · {interestedLeads} interested · {summary?.totalLeads ?? 0} total</p>
             </CardContent>
           </Card>
         </div>
@@ -128,7 +157,7 @@ const SellerDashboard = () => {
               </div>
             </CardHeader>
             <CardContent>
-              {sellerProperties.length === 0 ? (
+              {sellerProperties.length === 0 && !dashboardLoading ? (
                 <div className="py-8 text-center">
                   <Building2 className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
                   <p className="text-muted-foreground mb-4">You haven't listed any properties yet</p>
@@ -185,6 +214,13 @@ const SellerDashboard = () => {
                       </div>
                     </div>
                   ))}
+                  <div className="flex items-center justify-between pt-2">
+                    <p className="text-sm text-muted-foreground">Page {dashboard?.listings.pagination.page ?? page} of {dashboard?.listings.pagination.totalPages ?? 0} · {dashboard?.listings.pagination.total ?? 0} listings</p>
+                    <div className="flex gap-2">
+                      <Button variant="outline" size="sm" disabled={page <= 1 || dashboardLoading} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</Button>
+                      <Button variant="outline" size="sm" disabled={!dashboard?.listings.pagination.totalPages || page >= dashboard.listings.pagination.totalPages || dashboardLoading} onClick={() => setPage((current) => current + 1)}>Next</Button>
+                    </div>
+                  </div>
                 </div>
               )}
             </CardContent>
@@ -292,7 +328,8 @@ const SellerDashboard = () => {
                       <div className="ml-4 flex flex-col gap-2">
                         <Select
                           value={lead.status}
-                          onValueChange={(value) => handleStatusChange(lead.id, value)}
+                          onValueChange={(value) => void handleStatusChange(lead.id, value as Lead["status"])}
+                          disabled={pendingLeadId === lead.id}
                         >
                           <SelectTrigger className="w-[150px]">
                             <SelectValue />
@@ -324,7 +361,7 @@ const SellerDashboard = () => {
                                 e.preventDefault();
                                 const formData = new FormData(e.currentTarget);
                                 const notes = formData.get('notes') as string;
-                                handleStatusChange(lead.id, lead.status, notes);
+                                void handleStatusChange(lead.id, lead.status, notes);
                                 (e.target as HTMLFormElement).reset();
                               }}
                               className="space-y-4"

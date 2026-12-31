@@ -1,6 +1,5 @@
-import { useAuth } from "@/contexts/AuthContext";
-import { useProperties } from "@/contexts/PropertiesContext";
-import { useLeads } from "@/contexts/LeadsContext";
+import { useEffect, useState } from "react";
+import { apiGet } from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import BackButton from "@/components/BackButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,31 +18,28 @@ import {
 import { Badge } from "@/components/ui/badge";
 
 const AnalyticsDashboard = () => {
-  const { user } = useAuth();
-  const { properties } = useProperties();
-  const { leads } = useLeads();
-
-  const totalProperties = properties.length;
-  const approvedProperties = properties.filter(p => p.approvalStatus === 'approved').length;
-  const pendingProperties = properties.filter(p => p.approvalStatus === 'pending').length;
-  const totalViews = properties.reduce((sum, p) => sum + (p.views || 0), 0);
-  const totalEnquiries = properties.reduce((sum, p) => sum + (p.enquiries || 0), 0);
-  const totalLeads = leads.length;
-
-  const propertyTypes = properties.reduce((acc, prop) => {
-    acc[prop.propertyType] = (acc[prop.propertyType] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
-
-  const topLocations = Object.entries(
-    properties.reduce((acc, prop) => {
-      const city = prop.city || prop.location.split(',')[prop.location.split(',').length - 1]?.trim() || prop.location;
-      acc[city] = (acc[city] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>)
-  )
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5);
+  const [analytics, setAnalytics] = useState<{
+    summary: { totalProperties: number; approvedProperties: number; pendingProperties: number; rejectedProperties: number; totalViews: number; totalEnquiries: number; totalLeads: number };
+    propertyTypes: Array<{ type: string; count: number }>;
+    topLocations: Array<{ location: string; count: number }>;
+    pricesByType: Array<{ type: string; count: number; averagePrice: number }>;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiGet<NonNullable<typeof analytics>>("/admin/analytics", { signal: controller.signal })
+      .then((result) => { setAnalytics(result); setError(null); })
+      .catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load analytics."); });
+    return () => controller.abort();
+  }, []);
+  const totalProperties = analytics?.summary.totalProperties ?? 0;
+  const approvedProperties = analytics?.summary.approvedProperties ?? 0;
+  const pendingProperties = analytics?.summary.pendingProperties ?? 0;
+  const totalViews = analytics?.summary.totalViews ?? 0;
+  const totalEnquiries = analytics?.summary.totalEnquiries ?? 0;
+  const totalLeads = analytics?.summary.totalLeads ?? 0;
+  const propertyTypes = analytics?.propertyTypes ?? [];
+  const topLocations = analytics?.topLocations ?? [];
 
   const stats = [
     {
@@ -85,6 +81,7 @@ const AnalyticsDashboard = () => {
           <h1 className="mb-2 text-3xl font-bold">Analytics Dashboard</h1>
           <p className="text-muted-foreground">Performance insights and key metrics</p>
         </div>
+        {error && <p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
 
         <div className="mb-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {stats.map((stat) => (
@@ -155,7 +152,7 @@ const AnalyticsDashboard = () => {
               <CardDescription>Distribution by property type</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {Object.entries(propertyTypes).map(([type, count]) => (
+              {propertyTypes.map(({ type, count }) => (
                 <div key={type} className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
@@ -183,7 +180,7 @@ const AnalyticsDashboard = () => {
               <CardDescription>Most popular cities</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {topLocations.map(([location, count]) => (
+              {topLocations.map(({ location, count }) => (
                 <div key={location} className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <MapPin className="h-5 w-5 text-muted-foreground" />
@@ -205,54 +202,39 @@ const AnalyticsDashboard = () => {
                 <div>
                   <p className="text-sm font-medium">Properties for Sale</p>
                   <p className="text-xs text-muted-foreground">
-                    {properties.filter((p) => p.type === "sale").length > 0 ? (
-                      <>Avg: ₹{(
-                        properties
-                          .filter((p) => p.type === "sale")
-                          .reduce((sum, p) => sum + p.price, 0) /
-                        properties.filter((p) => p.type === "sale").length
-                      ).toLocaleString("en-IN")}</>
+                    {(analytics?.pricesByType.find((row) => row.type === "sale")?.count ?? 0) > 0 ? (
+                      <>Avg: ₹{(analytics?.pricesByType.find((row) => row.type === "sale")?.averagePrice ?? 0).toLocaleString("en-IN")}</>
                     ) : 'No properties'}
                   </p>
                 </div>
                 <p className="text-2xl font-bold">
-                  {properties.filter((p) => p.type === "sale").length}
+                  {analytics?.pricesByType.find((row) => row.type === "sale")?.count ?? 0}
                 </p>
               </div>
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium">Properties for Rent</p>
                   <p className="text-xs text-muted-foreground">
-                    {properties.filter((p) => p.type === "rent").length > 0 ? (
-                      <>Avg: ₹{(
-                        properties
-                          .filter((p) => p.type === "rent")
-                          .reduce((sum, p) => sum + p.price, 0) /
-                        properties.filter((p) => p.type === "rent").length
-                      ).toLocaleString("en-IN")}/mo</>
+                    {(analytics?.pricesByType.find((row) => row.type === "rent")?.count ?? 0) > 0 ? (
+                      <>Avg: ₹{(analytics?.pricesByType.find((row) => row.type === "rent")?.averagePrice ?? 0).toLocaleString("en-IN")}/mo</>
                     ) : 'No properties'}
                   </p>
                 </div>
                 <p className="text-2xl font-bold">
-                  {properties.filter((p) => p.type === "rent").length}
+                  {analytics?.pricesByType.find((row) => row.type === "rent")?.count ?? 0}
                 </p>
               </div>
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium">Properties for Leasing</p>
                   <p className="text-xs text-muted-foreground">
-                    {properties.filter((p) => p.type === "leasing").length > 0 ? (
-                      <>Avg: ₹{(
-                        properties
-                          .filter((p) => p.type === "leasing")
-                          .reduce((sum, p) => sum + p.price, 0) /
-                        properties.filter((p) => p.type === "leasing").length
-                      ).toLocaleString("en-IN")}/mo</>
+                    {(analytics?.pricesByType.find((row) => row.type === "leasing")?.count ?? 0) > 0 ? (
+                      <>Avg: ₹{(analytics?.pricesByType.find((row) => row.type === "leasing")?.averagePrice ?? 0).toLocaleString("en-IN")}/mo</>
                     ) : 'No properties'}
                   </p>
                 </div>
                 <p className="text-2xl font-bold">
-                  {properties.filter((p) => p.type === "leasing").length}
+                  {analytics?.pricesByType.find((row) => row.type === "leasing")?.count ?? 0}
                 </p>
               </div>
             </CardContent>
